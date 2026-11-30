@@ -1,0 +1,32 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: go vet
+        run: go vet ./...
+      - name: go test (race)
+        run: go test ./... -race
+      - name: gofmt check
+        run: |
+          fmt_out=$(gofmt -l .)
+          if [ -n "$fmt_out" ]; then
+            echo "gofmt found unformatted files:" >&2
+            echo "$fmt_out" >&2
+            exit 1
+          fi
+      - name: Codec imports no net (design: zvt/ is transport-free)
+        run: |
+          if go list -deps ./zvt | grep -x net; then echo "zvt/ must not import net" >&2; exit 1; fi
+      # Part B adds: wasip1 build, scripts/validate.sh, guard-plugin-i18n.sh,
+      # package dry run, version-bump guard, release workflow.
