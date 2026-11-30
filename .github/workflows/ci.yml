@@ -25,10 +25,10 @@ jobs:
             echo "$fmt_out" >&2
             exit 1
           fi
-      - name: Codec imports no net (design: zvt/ is transport-free)
+      - name: Codec imports no net (design, zvt is transport-free)
         run: |
           if go list -deps ./zvt | grep -x net; then echo "zvt/ must not import net" >&2; exit 1; fi
-      - name: The shipped module imports no net (the only network is the host's tcp_*)
+      - name: The shipped module imports no net (only host tcp calls)
         run: |
           if GOOS=wasip1 GOARCH=wasm go list -deps ./wasm | grep -xE 'net|net/http'; then echo "wasm/ must not import net" >&2; exit 1; fi
       - name: go vet (wasip1, the shipped module)
