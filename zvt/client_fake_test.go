@@ -25,9 +25,15 @@ type fakeConn struct {
 	clk    *fakeClock
 	steps  []step
 	writes [][]byte
+	// failFrom > 0: the write with this index (0 = the command) and every
+	// later one fails, as on a link that died mid-sequence.
+	failFrom int
 }
 
 func (f *fakeConn) Write(p []byte) error {
+	if f.failFrom > 0 && len(f.writes) >= f.failFrom {
+		return io.ErrClosedPipe
+	}
 	f.writes = append(f.writes, append([]byte(nil), p...))
 	return nil
 }
@@ -98,8 +104,68 @@ func TestPTMessagesAreAckedAndUnknownOnesIgnored(t *testing.T) {
 			acks++
 		}
 	}
-	if acks != 2 {
-		t.Errorf("acks = %d, want 2 (06 D1 and 04 0F)", acks)
+	if acks != 3 {
+		t.Errorf("acks = %d, want 3 (06 D1, 04 0F and the completion 06 0F)", acks)
+	}
+}
+
+// Design: "ack every PT message 80 00 00" (FR-4). The completion and the abort
+// are PT messages too; the last write of a sequence is their acknowledgement.
+func TestCompletionAndAbortAreAcked(t *testing.T) {
+	c, fc, _ := newFake(b(ack), b(si00), b(cmp))
+	if r, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999}); err != nil || !r.Approved {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if n := len(fc.writes); n != 3 || !bytes.Equal(fc.writes[2], h(ack)) {
+		t.Fatalf("writes after 06 0F = %x, want command, ack of 04 0F, ack of 06 0F", fc.writes)
+	}
+	c, fc, _ = newFake(b(ack), b("061E016C"))
+	if r, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999}); err != nil || !r.Aborted {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if n := len(fc.writes); n != 2 || !bytes.Equal(fc.writes[1], h(ack)) {
+		t.Fatalf("writes after 06 1E = %x, want command, ack of 06 1E", fc.writes)
+	}
+}
+
+// Tester survivor (2026-11-30): the acknowledgement of 04 0F could not be
+// written. The terminal may reverse a payment whose status it could not
+// deliver, or keep it: never approved, never a plain decline, nothing left to
+// resume.
+func TestAckWriteFailureAfterStatusInfoIsUnknown(t *testing.T) {
+	c, fc, _ := newFake(b(ack), b(si00), b(cmp))
+	fc.failFrom = 1 // the command goes out, the ack of 04 0F does not
+	r, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999})
+	if r != nil || !errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("result %+v err %v, want ErrOutcomeUnknown", r, err)
+	}
+	if c.Pending() {
+		t.Error("pending after a dead link: nothing can be resumed on it")
+	}
+	if _, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999}); !errors.Is(err, ErrStaleConn) {
+		t.Errorf("second command on the dead link: %v, want ErrStaleConn", err)
+	}
+	// Same for an intermediate status and a print line before 04 0F.
+	for _, pt := range []string{"04FF0100", "06D1 03 414243"} {
+		c, fc, _ = newFake(b(ack), b(pt), b(si00), b(cmp))
+		fc.failFrom = 1
+		if r, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999}); r != nil || !errors.Is(err, ErrOutcomeUnknown) {
+			t.Fatalf("%s: result %+v err %v, want ErrOutcomeUnknown", pt, r, err)
+		}
+	}
+}
+
+// The decision is in the acknowledged 04 0F: a completion whose own
+// acknowledgement cannot be written does not undo it, but the link is dead.
+func TestCompletionAckWriteFailureKeepsTheDecision(t *testing.T) {
+	c, fc, _ := newFake(b(ack), b(si00), b(cmp))
+	fc.failFrom = 2
+	r, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999})
+	if err != nil || !r.Approved {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if err := c.Status(context.Background()); !errors.Is(err, ErrStaleConn) {
+		t.Errorf("next command on the dead link: %v, want ErrStaleConn", err)
 	}
 }
 

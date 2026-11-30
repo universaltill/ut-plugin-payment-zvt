@@ -194,8 +194,11 @@ func TestOfflineSocketClosedBeforeAck(t *testing.T) {
 	_, _, dial := start(t, sim.Config{Outcome: sim.Offline})
 	c := dial(zvt.Config{})
 	_, err := c.Authorise(bg(), zvt.AuthOpts{Amount: 1000})
-	if !errors.Is(err, io.EOF) || errors.Is(err, zvt.ErrOutcomeUnknown) {
-		t.Fatalf("err = %v, want plain EOF (command never accepted, safe to retry)", err)
+	// The command was written; a link that dies before the acknowledgement does
+	// not prove the terminal ignored it, so it is unknown (review 2026-11-30),
+	// and the connection is stale.
+	if !errors.Is(err, zvt.ErrOutcomeUnknown) || !errors.Is(err, io.EOF) || c.Pending() {
+		t.Fatalf("err = %v pending=%v, want outcome unknown wrapping EOF", err, c.Pending())
 	}
 }
 
@@ -474,5 +477,37 @@ func TestNoPANInResultsErrorsOrStorageSurface(t *testing.T) {
 	surface += ref
 	if strings.Contains(surface, testPAN) || strings.Contains(surface, "41 11 11 11 11") {
 		t.Fatalf("full PAN reachable from the client result: %s", surface)
+	}
+}
+
+func TestResumeAcrossClients(t *testing.T) {
+	term := sim.New(sim.Config{Outcome: sim.Approved, Delay: 700 * time.Millisecond})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go term.Serve(ln)
+	t.Cleanup(func() { ln.Close() })
+	conn, err := tcpconn.Dial(ln.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	// first client: the gate expires after 300 ms, the terminal has accepted.
+	c1 := zvt.NewClient(conn, zvt.Config{Password: pw, Currency: 978})
+	ctx, cancel := context.WithTimeout(bg(), 300*time.Millisecond)
+	defer cancel()
+	_, err = c1.Authorise(ctx, zvt.AuthOpts{Amount: 1000, Currency: 978})
+	if !errors.Is(err, zvt.ErrOutcomeUnknown) || !c1.Pending() {
+		t.Fatalf("want pending unknown, got %v pending=%v", err, c1.Pending())
+	}
+	// a fresh client (the next host event) resumes the same socket.
+	c2 := zvt.Resume(conn, zvt.Config{Password: pw, Currency: 978})
+	res, err := c2.Await(bg())
+	if err != nil || !res.Approved {
+		t.Fatalf("resume: %v %+v", err, res)
+	}
+	if n := term.AuthRequests(); n != 1 {
+		t.Fatalf("terminal saw %d authorisations, want 1", n)
 	}
 }

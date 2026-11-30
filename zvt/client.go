@@ -363,6 +363,11 @@ func (c *Client) readFailed(ctx context.Context, t *txn, err error) (*Result, er
 		return c.unknown(t, ctx.Err(), true)
 	case !t.acked && abortRq:
 		return c.unknown(t, fmt.Errorf("no acknowledgement after abort request: %w", err), false)
+	case !t.acked && t.kind != kindSimple && !errors.Is(err, ErrTimeout):
+		// The command was written and the link died before any acknowledgement:
+		// the terminal may have read it and started the transaction. Only a
+		// clean T3 silence is evidence that nothing was accepted.
+		return c.unknown(t, fmt.Errorf("link lost before the acknowledgement: %w", err), false)
 	case !t.acked:
 		c.finish()
 		c.markStale()
@@ -435,12 +440,14 @@ func (c *Client) step(t *txn, f APDU) (done bool, err error) {
 		return false, c.ackPT(t)
 	case f.Class == 0x06 && f.Instr == 0x0F:
 		t.acked = true
+		c.ackFinal()
 		return true, nil
 	case f.Class == 0x06 && f.Instr == 0x1E:
 		t.acked, t.aborted = true, true
 		if len(f.Data) > 0 {
 			t.abortCd = f.Data[0]
 		}
+		c.ackFinal()
 		return true, nil
 	default:
 		// Print lines, text blocks and anything else the PT sends inside the
@@ -456,6 +463,16 @@ func (c *Client) ackPT(t *txn) error {
 		return fmt.Errorf("%w: ack write failed: %v", ErrOutcomeUnknown, err)
 	}
 	return nil
+}
+
+// ackFinal acknowledges the PT's completion (06 0F) or abort (06 1E): every
+// PT message is acknowledged with 80 00 00 (design FR-4). The outcome is
+// already decided by then, so a failed write does not change it; it only
+// marks the connection unusable for a further command.
+func (c *Client) ackFinal() {
+	if err := c.send(Ack()); err != nil {
+		c.markStale()
+	}
 }
 
 func (c *Client) result(t *txn, noCompletion bool) (*Result, error) {
