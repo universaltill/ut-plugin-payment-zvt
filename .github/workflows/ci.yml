@@ -28,5 +28,35 @@ jobs:
       - name: Codec imports no net (design: zvt/ is transport-free)
         run: |
           if go list -deps ./zvt | grep -x net; then echo "zvt/ must not import net" >&2; exit 1; fi
-      # Part B adds: wasip1 build, scripts/validate.sh, guard-plugin-i18n.sh,
-      # package dry run, version-bump guard, release workflow.
+      - name: The shipped module imports no net (the only network is the host's tcp_*)
+        run: |
+          if GOOS=wasip1 GOARCH=wasm go list -deps ./wasm | grep -xE 'net|net/http'; then echo "wasm/ must not import net" >&2; exit 1; fi
+      - name: go vet (wasip1, the shipped module)
+        # The seam file is behind //go:build wasip1, so host vet skips it.
+        run: GOOS=wasip1 GOARCH=wasm go vet ./wasm ./plugin ./zvt
+      - name: Build WASI module
+        run: scripts/build.sh
+      - name: Validate manifest, permissions and wasm imports
+        run: scripts/validate.sh
+      - name: Guard plugin i18n (locale key drift)
+        run: scripts/guard-plugin-i18n.sh
+      - name: Package (dry run)
+        run: scripts/package.sh
+      # harness/ (the real wazero host) needs a universal-till checkout beside
+      # this repo and is run locally before a push: cd harness && go test ./...
+  version-bump:
+    # PR-only: compares the PR's base and head.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Version-bump guard self-tests
+        if: always()
+        run: scripts/check-version-bump.test.sh
+      - name: Require a manifest.json version bump on shipped-file changes (ut-docs#1940, ut-docs#4917)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/check-version-bump.sh
