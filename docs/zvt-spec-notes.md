@@ -29,7 +29,7 @@ Not in the public notes, so chosen by this repo and to be checked on a real term
   fold into Eurocard/remaining.
 - Result code values of BMP 27 other than 00 = success; error codes in 84 xx and 06 1E.
 - Intermediate-status table above 0x0F; the optional timeout byte layout of 04 FF.
-- Whether the PT expects an ack of 06 0F (we do not send one).
+- Whether the PT expects an ack of 06 0F / 06 1E: we send `80 00 00` for both (every PT message is acknowledged, BA read of PA00P015 2.2); a failed write of that last ack does not change the outcome.
 - Whether 06 B0 is accepted mid-authorisation; bytes lost when a guest connection is cut; one-ECR-session limit.
 - Whether 05 01 is free of side effects; layout of 06 10 and 05 01 data.
 - Reversal after end-of-day; process-restart handle loss; tip model; 1F1F support on the pilot terminals; partial approval semantics.
@@ -39,3 +39,11 @@ Not in the public notes, so chosen by this repo and to be checked on a real term
 
 Plain TCP, no peer authentication, password sent in clear. Anyone on the shop LAN can talk to the terminal (ADR-0086 note).
 PAN and EF_ID are dropped inside `DecodeStatusInfo`; only brand/card-type bytes and last4 are kept.
+
+## Host harness findings (2026-11-30, part B, real wazero host + simulator)
+
+Measured in `harness/` with universal-till's `WasmRuntime` (read-only use): a TCP plugin's `payment.zvt.authorize` is cut at 30 s;
+the plugin answers at about 25 s; the socket stays open in the host's handle registry after the guest ends; a fresh instance resumes it
+by handle and reads the terminal's answer (one authorisation on the terminal). Moving the saved address mid-attempt makes the host refuse
+the old handle on its next call. **Still UNVERIFIED**: bytes the host had already read when a guest is cut mid-`tcp_read` (the simulator
+sends nothing during its delay, so none were in flight), handle loss across a till restart, and everything on real terminals.
