@@ -1,0 +1,210 @@
+{
+  "id": "com.universaltill.payment-zvt",
+  "name": "ZVT Card Terminal",
+  "version": "0.1.0",
+  "description": "Take card payments on a ZVT card terminal on your shop network. The till sends the amount to the terminal and the customer pays on the terminal; the till stores only the last four card digits and a transaction reference. Reversal and refund go back to the same terminal. Up to two terminals. The link to the terminal is plain, unencrypted TCP on your shop network: keep the terminals on a separate network. Not tested against a real terminal yet; no certification or approval is claimed.",
+  "author": "Universal Till",
+  "website": "https://universaltill.com",
+  "canonical_type": "payment",
+  "runtime": "wasm",
+  "device_arch": "any",
+  "min_pos_version": "0.34.12",
+  "permissions": [
+    "events:receive",
+    "pos.tender",
+    "storage",
+    "tcp:@setting:terminal1.host:terminal1.port",
+    "tcp:@setting:terminal2.host:terminal2.port"
+  ],
+  "locales": [
+    "en-US"
+  ],
+  "entries": [
+    {
+      "type": "payment",
+      "key": "zvt",
+      "label": "Card (ZVT terminal)",
+      "sort_order": 6,
+      "trigger_event": "payment.zvt.requested"
+    }
+  ],
+  "settings": [
+    {
+      "key": "terminal1.host",
+      "default_value": "",
+      "scope": "register",
+      "type": "text",
+      "max_len": 45,
+      "label": "payment_zvt.terminal1.host.label",
+      "help": "payment_zvt.terminal1.host.help",
+      "placeholder": "payment_zvt.host.placeholder"
+    },
+    {
+      "key": "terminal1.port",
+      "default_value": 20007,
+      "scope": "register",
+      "type": "number",
+      "min": 1,
+      "max": 65535,
+      "label": "payment_zvt.terminal1.port.label",
+      "help": "payment_zvt.terminal1.port.help"
+    },
+    {
+      "key": "terminal1.label",
+      "default_value": "",
+      "scope": "register",
+      "type": "text",
+      "max_len": 40,
+      "label": "payment_zvt.terminal1.label.label",
+      "help": "payment_zvt.terminal1.label.help"
+    },
+    {
+      "key": "terminal2.host",
+      "default_value": "",
+      "scope": "register",
+      "type": "text",
+      "max_len": 45,
+      "label": "payment_zvt.terminal2.host.label",
+      "help": "payment_zvt.terminal2.host.help",
+      "placeholder": "payment_zvt.host.placeholder"
+    },
+    {
+      "key": "terminal2.port",
+      "default_value": 20007,
+      "scope": "register",
+      "type": "number",
+      "min": 1,
+      "max": 65535,
+      "label": "payment_zvt.terminal2.port.label",
+      "help": "payment_zvt.terminal2.port.help"
+    },
+    {
+      "key": "terminal2.label",
+      "default_value": "",
+      "scope": "register",
+      "type": "text",
+      "max_len": 40,
+      "label": "payment_zvt.terminal2.label.label",
+      "help": "payment_zvt.terminal2.label.help"
+    },
+    {
+      "key": "password",
+      "default_value": "",
+      "scope": "register",
+      "type": "secret",
+      "label": "payment_zvt.password.label",
+      "help": "payment_zvt.password.help"
+    },
+    {
+      "key": "t3_seconds",
+      "default_value": 5,
+      "scope": "register",
+      "type": "number",
+      "min": 2,
+      "max": 20,
+      "label": "payment_zvt.t3_seconds.label",
+      "help": "payment_zvt.t3_seconds.help"
+    },
+    {
+      "key": "currency",
+      "default_value": "auto",
+      "scope": "register",
+      "type": "choice",
+      "label": "payment_zvt.currency.label",
+      "help": "payment_zvt.currency.help",
+      "options": [
+        {
+          "value": "auto",
+          "label": "payment_zvt.currency.opt.auto"
+        },
+        {
+          "value": "aud",
+          "label": "payment_zvt.currency.opt.aud"
+        },
+        {
+          "value": "brl",
+          "label": "payment_zvt.currency.opt.brl"
+        },
+        {
+          "value": "cad",
+          "label": "payment_zvt.currency.opt.cad"
+        },
+        {
+          "value": "chf",
+          "label": "payment_zvt.currency.opt.chf"
+        },
+        {
+          "value": "czk",
+          "label": "payment_zvt.currency.opt.czk"
+        },
+        {
+          "value": "dkk",
+          "label": "payment_zvt.currency.opt.dkk"
+        },
+        {
+          "value": "eur",
+          "label": "payment_zvt.currency.opt.eur"
+        },
+        {
+          "value": "gbp",
+          "label": "payment_zvt.currency.opt.gbp"
+        },
+        {
+          "value": "mxn",
+          "label": "payment_zvt.currency.opt.mxn"
+        },
+        {
+          "value": "nok",
+          "label": "payment_zvt.currency.opt.nok"
+        },
+        {
+          "value": "pen",
+          "label": "payment_zvt.currency.opt.pen"
+        },
+        {
+          "value": "pln",
+          "label": "payment_zvt.currency.opt.pln"
+        },
+        {
+          "value": "ron",
+          "label": "payment_zvt.currency.opt.ron"
+        },
+        {
+          "value": "sek",
+          "label": "payment_zvt.currency.opt.sek"
+        },
+        {
+          "value": "usd",
+          "label": "payment_zvt.currency.opt.usd"
+        }
+      ]
+    },
+    {
+      "key": "require_registration",
+      "default_value": false,
+      "scope": "register",
+      "type": "bool",
+      "label": "payment_zvt.require_registration.label",
+      "help": "payment_zvt.require_registration.help"
+    }
+  ],
+  "entrypoint": "./bin/plugin.wasm",
+  "hooks": [
+    {
+      "event": "payment.zvt.authorize",
+      "action": "zvt.authorize"
+    },
+    {
+      "event": "payment.zvt.requested",
+      "action": "zvt.settled"
+    },
+    {
+      "event": "payment.zvt.refund",
+      "action": "zvt.refund"
+    },
+    {
+      "event": "payment.zvt.readers",
+      "action": "zvt.readers"
+    }
+  ]
+}
