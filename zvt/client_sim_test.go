@@ -101,8 +101,12 @@ func TestApprovedAgainstSimulator(t *testing.T) {
 			t.Errorf("%s = %v, want %v", ck.name, ck.got, ck.want)
 		}
 	}
-	// AC-2.4: every PT message in the sequence (2 x 04 FF + 04 0F) is acked
-	// with 80 00 00; the final 06 0F is not.
+	// AC-2.4 / FR-4: every PT message is acked with 80 00 00, the completion
+	// 06 0F included (ackFinal): register's 06 0F (1) + authorise's 2 x 04 FF,
+	// 04 0F and 06 0F (4) = 5. The sim logs each ack from its own reader
+	// goroutine, so wait for the full count; stopping at the first >= 3 made
+	// the observed count (3, 4 or 5) depend on scheduling.
+	const wantAcks = 5
 	acks := 0
 	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		acks = 0
@@ -111,12 +115,12 @@ func TestApprovedAgainstSimulator(t *testing.T) {
 				acks++
 			}
 		}
-		if acks >= 3 {
+		if acks >= wantAcks {
 			break
 		}
 	}
-	if acks != 3 {
-		t.Errorf("ECR acks = %d, want 3; log: %v", acks, lg.all())
+	if acks != wantAcks {
+		t.Errorf("ECR acks = %d, want %d; log: %v", acks, wantAcks, lg.all())
 	}
 }
 
