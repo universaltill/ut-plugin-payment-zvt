@@ -53,11 +53,36 @@ func TestASocketOfTheOldAddressIsClosed(t *testing.T) {
 // the wrong place and could take data for a result.
 func TestHalfAMessageIsNotReadOn(t *testing.T) {
 	r := newRig(t, sim.Config{})
+	r.rawTerminal(0x01, []byte{0x80, 0, 0, 0x04, 0x0F, 0x09, 0x27})
+	wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
+	if n := r.tcp.open(); n != 0 {
+		t.Fatalf("%d sockets kept\n%s", n, r.logText())
+	}
+}
+
+// The terminal says "refunded" but names another amount: not a clean refund.
+func TestARefundOfAnotherAmountIsUnknown(t *testing.T) {
+	for amount, want := range map[byte]string{0x05: "", 0x04: "outcome_unknown"} { // 5.00 asked
+		r := newRig(t, sim.Config{Outcome: sim.Approved})
+		ref := sold(t, r, "s1", 5000)
+		r.rawTerminal(0x31, []byte{0x80, 0, 0, 0x04, 0x0F, 0x09, 0x27, 0x00, 0x04, 0, 0, 0, 0, amount, 0, 0x06, 0x0F, 0})
+		a := r.refundCall("r1", 500, false, leg(ref, 5000, map[string]any{"reader_id": "terminal1"}))
+		if want == "" {
+			wantApproved(t, a)
+		} else {
+			wantDecline(t, a, want)
+		}
+	}
+}
+
+// rawTerminal puts a device in slot 1 that takes the login and answers the
+// money command 06 <instr> with these bytes, whatever we say to them.
+func (r *rig) rawTerminal(instr byte, reply []byte) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Fatal(err)
+		r.t.Fatal(err)
 	}
-	t.Cleanup(func() { ln.Close() })
+	r.t.Cleanup(func() { ln.Close() })
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -74,18 +99,14 @@ func TestHalfAMessageIsNotReadOn(t *testing.T) {
 					switch got := buf[:n]; { // our 80 00 00 may come in the same read
 					case bytes.HasPrefix(got, []byte{0x06, 0x00}):
 						_, _ = c.Write([]byte{0x80, 0, 0, 0x06, 0x0F, 0})
-					case bytes.Contains(got, []byte{0x06, 0x01}):
-						_, _ = c.Write([]byte{0x80, 0, 0, 0x04, 0x0F, 0x09, 0x27})
+					case bytes.Contains(got, []byte{0x06, instr}):
+						_, _ = c.Write(reply)
 					}
 				}
 			}()
 		}
 	}()
 	r.setHostFor(1, ln)
-	wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
-	if n := r.tcp.open(); n != 0 {
-		t.Fatalf("%d sockets kept\n%s", n, r.logText())
-	}
 }
 
 // Once a refund is open, no refusal of a repeat may say "not refunded": the
