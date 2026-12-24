@@ -21,6 +21,7 @@
 | `registration_failed` | Login `06 00` refused while "require terminal login" is on. | Check the password; or turn the option off if the provider does not need it. |
 | Payments work, but every doubtful one stays `outcome_unknown`; the log says `registration failed` or `did not repeat its last transaction`, code 6C | The terminal password is wrong. A payment needs none; checking one, refunds and the day end do. | Enter the terminal's ECR password in Settings. |
 | `invalid_password` | The password is not six digits. | Fix Settings. |
+| `terminal_busy` that does not go away | A payment on this till stopped in the middle. The reservation ends after 20 s. | Wait half a minute and try again. |
 | `terminal_busy` | Another payment, another till or the terminal itself is busy. Nothing was sent or accepted. | Finish or cancel what the terminal is doing; try again. |
 | `cancelled_on_terminal` / `declined` | The customer or the terminal stopped it. Nothing was charged. | Try again or pay another way. |
 | `unknown_original_payment` | No usable reference, another terminal's payment, or a reversal of an earlier day. | Refund on the terminal and note it in the till. |

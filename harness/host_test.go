@@ -227,7 +227,8 @@ func (h *hostRig) storage(key string) string {
 
 func (h *hostRig) allStorage() string {
 	out := h.storage("last_receipt_sync")
-	for _, k := range []string{"attempts.1", "attempts.2", "lease.1", "eod.1", "receipt.1"} {
+	out += h.attempts(1) + h.attempts(2)
+	for _, k := range []string{"lease.1", "eod.1", "receipt.1"} {
 		out += h.storage(k)
 	}
 	for i := 0; i < 8; i++ {
@@ -362,8 +363,8 @@ func TestHostGateCutThenResume(t *testing.T) {
 	if a.Took < 24*time.Second || a.Took > 29*time.Second {
 		t.Fatalf("the plugin answered after %v, want about 25 s (gate 30 s minus 5 s)", a.Took)
 	}
-	if !strings.Contains(h.storage("attempts.1"), `"state":"pending"`) {
-		t.Fatalf("attempt not stored: %s", h.storage("attempts.1"))
+	if !strings.Contains(h.attempts(1), `"state":"pending"`) {
+		t.Fatalf("attempt not stored: %s", h.attempts(1))
 	}
 	b := h.authorize("cut-1", 2500)
 	wantApproved(t, b)
@@ -464,10 +465,41 @@ func TestHostSettlesALostCompletion(t *testing.T) {
 	p := startSim(t, sim.Config{Outcome: sim.LostCompletion})
 	h := install(t, "com.test.zvt.settle")
 	h.set("password", "987654") // the question needs it, a payment does not
+	h.set("settle_by_last_transaction", true)
 	h.terminal(1, p)
 	h.sync()
+	// At once the terminal may still reverse (its 5 s wait for our acknowledgement):
+	// not asked yet. After the plugin's 8 s it is.
+	wantDecline(t, h.authorize("l-1", 1200), "outcome_unknown")
+	if n := p.term.Count(0x06, 0x20); n != 0 {
+		t.Fatalf("asked inside the terminal's wait (%d)", n)
+	}
+	time.Sleep(9 * time.Second)
 	wantApproved(t, h.authorize("l-1", 1200))
 	if p.term.AuthRequests() != 1 || p.term.Count(0x06, 0x20) != 1 {
+		t.Fatalf("06 01 x%d, 06 20 x%d", p.term.AuthRequests(), p.term.Count(0x06, 0x20))
+	}
+}
+
+// attempts returns every payment record of a terminal (16 keys).
+func (h *hostRig) attempts(slot int) string {
+	out := ""
+	for b := 0; b < 16; b++ {
+		out += h.storage("attempts." + strconv.Itoa(slot) + "." + strconv.Itoa(b))
+	}
+	return out
+}
+
+// By default a lost completion stays unknown on the real host too.
+func TestHostLostCompletionStaysUnknownByDefault(t *testing.T) {
+	p := startSim(t, sim.Config{Outcome: sim.LostCompletion})
+	h := install(t, "com.test.zvt.nosettle")
+	h.set("password", "987654")
+	h.terminal(1, p)
+	h.sync()
+	wantDecline(t, h.authorize("n-1", 1200), "outcome_unknown")
+	wantDecline(t, h.authorize("n-1", 1200), "outcome_unknown")
+	if p.term.AuthRequests() != 1 || p.term.Count(0x06, 0x20) != 0 {
 		t.Fatalf("06 01 x%d, 06 20 x%d", p.term.AuthRequests(), p.term.Count(0x06, 0x20))
 	}
 }

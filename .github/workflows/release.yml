@@ -94,8 +94,12 @@ jobs:
       # Dev-marketplace convenience: the pipeline is trusted end-to-end, so the
       # release is auto-approved (review-assign + approve, which signs it).
       # Unset the AUTO_APPROVE repo variable to fall back to human review.
+      # This plugin moves money on card terminals and has not been tested on a
+      # real one (docs/real-terminal-test-plan.md). Its releases wait unapproved
+      # for a person even when AUTO_APPROVE is on, until ZVT_AUTO_APPROVE is
+      # also set to 'true' after that test (ut-docs#7411 review, 2026-12-24).
       - name: Auto-approve on the dev marketplace
-        if: (github.event_name == 'push' || inputs.publish) && vars.AUTO_APPROVE == 'true'
+        if: (github.event_name == 'push' || inputs.publish) && vars.AUTO_APPROVE == 'true' && vars.ZVT_AUTO_APPROVE == 'true'
         env:
           MARKETPLACE_BASE_URL: ${{ vars.MARKETPLACE_BASE_URL }}
           # ut-cloud's authorizeStaff has honored a distinct

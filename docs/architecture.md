@@ -16,7 +16,10 @@ till (universal-till)                      plugin.wasm (wasm/main.go)           
 
 A payment, a refund leg and a reversal all go through `start`, `goOn`, `finish`, `settle`:
 
-1. Take the **lease** of the terminal. One event at a time uses it; a second one is told `terminal_busy` and sends nothing. The lease ends by itself.
+1. Take the **lease** of the terminal. One event at a time uses it; a second one is told `terminal_busy` and sends nothing. The holder renews it every 3 s; a lease
+   not renewed for 20 s, or written under a clock that has since been set back, has ended. A manager can end it at once (readers op `release`; no till button yet).
+   Storage has no compare-and-set, so the lease is read again right before the command is sent. A call that lost it sends nothing,
+   answers `outcome_unknown` and leaves the record on file: it may belong to the winner of the same request id.
 2. Connect and register. Nothing sent so far can move money, so every failure is a plain "not sent".
 3. Put the command on file **and read it back**. If that fails nothing is sent.
 4. Send. Acknowledge every terminal message. A `04 0F` is stored before it is acknowledged, because the acknowledgement makes the payment final.
@@ -25,8 +28,11 @@ A payment, a refund leg and a reversal all go through `start`, `goOn`, `finish`,
 Unknown is not the end:
 
 - The link still works and the terminal is still busy with the customer: the socket stays open, with its owner on file. The next call with the same id reads on.
-- The link is gone: the next call asks the terminal for its last transaction and `judge` compares. See the table in `zvt-spec-notes.md`. If that proves
-  nothing, the answer stays `outcome_unknown` and carries `terminal_last` for a manager; the log has it too.
+- The link is gone: the answer stays `outcome_unknown`, and a manager checks the terminal. The terminal is **not asked** by default: whether a
+  real terminal shows its automatic reversal in its last transaction is not verified (`real-terminal-test-plan.md`, test 1).
+- Only with the setting `settle_by_last_transaction` on, the next call asks for the last transaction and `judge` compares (table in
+  `zvt-spec-notes.md`). It asks no sooner than 8 s after our last write: the terminal waits 5 s (its T3) for our acknowledgement and reverses
+  if that never arrived, even though the till had written it. If nothing is proved, the answer stays `outcome_unknown` with `terminal_last`.
 - A command that is on file is **never sent again**, and no refusal on a repeat (busy, wrong password, address changed) is reported as an answer about the money.
 
 A handle number alone is not trusted: the host counts from 0 again after a reload. `handle.<n>` names the owner, and a socket is only read or closed by it.
@@ -60,8 +66,9 @@ fails the call. **The till has no hook for this yet, so the manifest does not de
 
 ## Storage (fixed keys, never one per sale)
 
-`plugin/state.go` lists them. Payments: 40 per terminal, approved ones make room first, an open one only after 24 hours. Refunds: 40 in each of 8 keys, an open one
-is never dropped. If there is no room, nothing is sent. Records of 0.1.x are still read. No card data is stored: the reference, last four digits, terminal id, trace, and, with
+`plugin/state.go` lists them. Payments: 16 keys per terminal, refunds: 8 keys, spread by request id. A record is kept at least 25 hours (the till
+asks again for 330 s, a manager may retry the next day) and is never pushed out by count: a repeat whose record had gone would be sent as a new
+payment. An open refund is never dropped. When a key is full of records younger than that, the new payment or refund is refused and nothing is sent. Records of 0.1.x are still read. No card data is stored: the reference, last four digits, terminal id, trace, and, with
 "print card slips on the till", the lines of the last slip with card numbers masked. The password is a secret setting and is never logged or stored by the plugin.
 
 ## Host work still missing

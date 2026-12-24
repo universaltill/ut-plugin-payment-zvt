@@ -16,7 +16,8 @@ The till sends the amount to a card terminal on the shop network and the custome
 - `payment.zvt.requested`: no-op (the till already holds the reference).
 - A payment or refund without a clear end is `outcome_unknown`: never a decline, never an approval. The same request is never sent twice; a repeat reads on, or asks the terminal for its last transaction.
 
-Built, but nothing calls it yet: the terminal's end-of-day with totals by card (`payment.zvt.eod`, not in the manifest). Not in this version: terminal search,
+Built, but nothing calls it yet: the terminal's end-of-day with totals by card (`payment.zvt.eod`, not in the manifest). By default a payment or refund whose end was lost stays "not confirmed"; the terminal is not asked (setting
+`settle_by_last_transaction`, off until the real-terminal test). Needs till v0.45.1 or later. Not in this version: terminal search,
 partial approval, pre-authorisation. See `docs/architecture.md` for the host work these need.
 
 ## Permissions and what each exposes

@@ -45,3 +45,30 @@ pushed out, another device's answer, half a message, a broken write, a refund of
 The run on the till's real runtime found what the fake storage hid: the till refuses an empty value, so a terminal stayed reserved after each sale. The fake now refuses it too.
 
 Independent review: pending.
+
+## Independent review (Fable, 2026-12-24, at 7c2cffe) and what changed
+
+The review found a false approval and two ways to charge twice. Each has a failing test first (`plugin/review1224_test.go`), then the fix.
+
+| Finding | Fix |
+|---|---|
+| H1: after a link error the plugin asked `05 01` and `06 20` at once, inside the terminal's 5 s wait for our acknowledgement. Our `80 00` had been swallowed; the terminal reversed and the till had already said approved. | Settling from the last transaction is **off by default** (setting `settle_by_last_transaction`), for payments, refunds and reversals: a lost end stays `outcome_unknown`. With the setting on, the terminal is asked no sooner than 8 s after the till's last write. Whether a real terminal shows its automatic reversal in `06 20` is test 1 of `docs/real-terminal-test-plan.md`. |
+| M1: two events of one request id could both pass the reservation and charge 2000 for a 1000 sale. | The reservation is read again right before the command is sent; a call that lost it sends nothing, never drops the record (it may be the winner's, of the same request id) and answers `outcome_unknown`. |
+| M2: after 40 later sales, a repeat of an approved request id was sent as a new payment. | Records are kept by age (25 h), never pushed out by count, in 16 keys per terminal. A full key refuses the new payment. The contract has no "this is a repeat" flag (the event id is the idempotency key), so age is the only protection. |
+| M3: `min_pos_version` said 0.45.0. | 0.45.1, the first till that gives the 285 s wait. |
+| M4: a reservation left by a crashed event lasted up to 286 s and survived a clock set back. | The holder renews it every 3 s; 20 s without renewal ends it, and so does a clock set back by more than 5 s behind the last renewal. A manager can free it (`payment.zvt.readers` op `release`; no till button yet). |
+| Low | Tests for the three surviving mutants (late approval, unreadable record, approval of another amount); `judge` compares the date; a refused login counts as printing; finished refunds kept by age too. |
+
+**Publishing.** `release.yml` now auto-approves only when the repository variables `AUTO_APPROVE` **and** `ZVT_AUTO_APPROVE` are `true`. The second
+does not exist, so a merge publishes 0.2.0 unapproved and it waits for a person. `AUTO_APPROVE` itself is a repository variable (set 2026-12-20)
+and was not changed.
+
+**ADR.** The amendment to ADR-0237 that drops 1F1F is proposed in ut-docs (status Proposed; Fable recommends acceptance; the owner or the
+principal engineer accepts).
+
+**New risks.**
+- With settling off, every lost answer needs a manager at the terminal. That is the price of never saying approved for a payment the terminal reversed.
+- 16 record keys per terminal at 60 KiB hold about 5,000 approved payments a day. More than that in 25 hours refuses new sales with `storage_error`.
+- A reservation renewed every 3 s writes to storage about 20 times a minute while a customer pays.
+- A call that lost the reservation answers `outcome_unknown` although it sent nothing, and may leave its record on file; that sale stays "not confirmed" until a manager decides. It needs two calls on one till within milliseconds.
+- 15 deliberate faults on the new code and on the three mutants the review saw survive: all caught. Two of my own first tests were too weak (masked by the 8 s wait, or a key that never filled) and one fix was incomplete (a call that lost the reservation still dropped the record when the winner had already finished); all three were found this way and fixed.
