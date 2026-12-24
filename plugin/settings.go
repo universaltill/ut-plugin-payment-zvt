@@ -115,6 +115,11 @@ func (h Host) requireRegistration() bool {
 // them (setting print_on_till, off by default).
 func (h Host) printOnTill() bool { return isOn(h.setting("print_on_till")) }
 
+// settleByLast: a payment whose end was lost may be decided from the terminal's
+// last transaction (06 20). Off by default: whether a real terminal shows its
+// automatic reversal there is not verified (docs/real-terminal-test-plan.md).
+func (h Host) settleByLast() bool { return isOn(h.setting("settle_by_last_transaction")) }
+
 func isOn(v string) bool {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "1", "true", "on", "yes":

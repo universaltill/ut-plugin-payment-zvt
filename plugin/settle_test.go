@@ -45,6 +45,7 @@ func TestPaymentWithoutAcknowledgementIsUnknownAndNeverSentAgain(t *testing.T) {
 // payment counts, and Repeat Receipt is how the till makes sure.
 func TestLostCompletionIsSettledByRepeatReceipt(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.LostCompletion})
+	r.settleOn()
 	a := r.authorize("s1", 1000)
 	wantApproved(t, a)
 	if r.terms[0].AuthRequests() != 1 || r.terms[0].Count(0x06, 0x20) != 1 {
@@ -58,6 +59,7 @@ func TestLostCompletionIsSettledByRepeatReceipt(t *testing.T) {
 // The same, but the terminal cannot be asked: unknown until it can.
 func TestLostCompletionStaysUnknownUntilTheTerminalConfirms(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.LostCompletion, NoRepeat: true})
+	r.settleOn()
 	wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
 	wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
 	r.terms[0].Set(func(c *sim.Config) { c.NoRepeat = false })
@@ -87,6 +89,7 @@ func TestLostResultStaysUnknownWhateverTheTerminalShows(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t, cfg)
+			r.settleOn()
 			wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
 			r.terms[0].SetOutcome(sim.Approved)
 			if cfg.Outcome == sim.Offline {
@@ -176,6 +179,7 @@ func TestUnreadableStorageNeverChargesAgain(t *testing.T) {
 
 func TestRefundWithLostCompletionIsSettled(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.Approved, RefundOutcome: sim.LostCompletion, NoRepeat: true})
+	r.settleOn()
 	ref := sold(t, r, "s1", 2000)
 	l := leg(ref, 2000, nil)
 	wantDecline(t, r.refundCall("x", 800, false, l), "outcome_unknown")
@@ -202,6 +206,7 @@ func TestRefundStillRunningIsResumed(t *testing.T) {
 
 func TestLostReversalIsSettledByItsOriginalTrace(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.Approved, RefundOutcome: sim.LostStatus, NoRepeat: true})
+	r.settleOn()
 	ref := sold(t, r, "s1", 1500)
 	l := leg(ref, 1500, nil)
 	wantDecline(t, r.refundCall("x", 1500, true, l), "outcome_unknown")
@@ -248,13 +253,18 @@ func TestAnOpenRefundIsNeverPushedOut(t *testing.T) {
 	l := leg(ref, 90000, nil)
 	wantDecline(t, r.refundCall("open", 100, false, l), "outcome_unknown")
 	r.terms[0].Set(func(c *sim.Config) { c.RefundOutcome = "" })
-	for i, n := 0, 0; n < maxRecords+2; i++ { // all in the key that holds the open one
+	smallKeysRefund(t)
+	start := time.Now()
+	r.host.Now = func() time.Time { return start.Add(keepAge + time.Hour) } // old enough to make room, if it were closed
+	for i, n := 0, 0; n < 42; i++ {                                         // all in the key that holds the open one
 		id := "r" + strconv.Itoa(i)
 		if refundsKey(id) != refundsKey("open") {
 			continue
 		}
 		n++
-		wantApproved(t, r.refundCall(id, 100, false, l))
+		if a := r.refundCall(id, 100, false, l); a.Exit != 0 && a.str("decline_code") != "refund_storage_error" {
+			t.Fatalf("%s", a.Raw)
+		}
 	}
 	n := len(r.terms[0].Refunds())
 	wantDecline(t, r.refundCall("open", 100, false, l), "outcome_unknown")
@@ -296,6 +306,7 @@ func TestSecondSaleDoesNotCutARunningPayment(t *testing.T) {
 func TestAnApprovalFoundTooLateIsNotTrusted(t *testing.T) {
 	for _, reversed := range []bool{true, false} {
 		r := newRig(t, sim.Config{Outcome: sim.Approved, Delay: 1100 * time.Millisecond, AutoReverse: reversed})
+		r.settleOn()
 		r.host.LateAfter = 500 * time.Millisecond
 		wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
 		time.Sleep(900 * time.Millisecond) // the terminal waits 300 ms for our answer
@@ -312,6 +323,7 @@ func TestAnApprovalFoundTooLateIsNotTrusted(t *testing.T) {
 // transaction is not the last word yet.
 func TestLostCompletionWaitsForAReadyTerminal(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.LostCompletion, StatusCode: 0xDC})
+	r.settleOn()
 	wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
 	r.terms[0].Set(func(c *sim.Config) { c.StatusCode = 0 })
 	wantApproved(t, r.authorize("s1", 1000))
@@ -354,5 +366,30 @@ func TestAStoredButUnacknowledgedResultIsNotFinal(t *testing.T) {
 		} else {
 			wantDecline(t, got, "outcome_unknown")
 		}
+	}
+}
+
+func smallKeysRefund(t *testing.T) {
+	old := maxKeyBytes
+	maxKeyBytes = 4000
+	t.Cleanup(func() { maxKeyBytes = old })
+}
+
+// settleOn allows deciding from the terminal's last transaction, at once.
+func (r *rig) settleOn() {
+	r.settings["settle_by_last_transaction"] = "true"
+	r.host.AckGrace = time.Nanosecond
+}
+
+// By default a refund whose end was lost stays unknown, and the terminal is
+// not asked.
+func TestALostRefundStaysUnknownByDefault(t *testing.T) {
+	r := newRig(t, sim.Config{Outcome: sim.Approved, RefundOutcome: sim.LostCompletion})
+	r.host.AckGrace = time.Nanosecond // only the setting keeps the terminal from being asked
+	l := leg(sold(t, r, "s1", 2000), 2000, nil)
+	wantDecline(t, r.refundCall("x", 800, false, l), "outcome_unknown")
+	wantDecline(t, r.refundCall("x", 800, false, l), "outcome_unknown")
+	if n := r.terms[0].Count(0x06, 0x20); n != 0 || len(r.terms[0].Refunds()) != 1 {
+		t.Fatalf("06 20 x%d, refunds %d", n, len(r.terms[0].Refunds()))
 	}
 }

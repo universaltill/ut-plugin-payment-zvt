@@ -187,26 +187,60 @@ func TestStatusVerdicts(t *testing.T) {
 	}
 }
 
-// Old records make room; from then on "no record" is no proof.
-func TestStatusNotFoundOnlyWhenNothingWasDropped(t *testing.T) {
-	r := newRig(t, sim.Config{Outcome: sim.Approved})
-	for i := 0; i <= maxRecords; i++ {
-		wantApproved(t, r.authorize("s"+strconv.Itoa(i), 100))
-	}
-	wantStatus(t, r.status("s0", 100), "pending", "")
+// smallKeys makes a record key hold only a few payments.
+func smallKeys(t *testing.T) {
+	old := maxKeyBytes
+	maxKeyBytes = 1200 // about six payments
+	t.Cleanup(func() { maxKeyBytes = old })
 }
 
+// sameKey returns n request ids whose records share the key of like.
+func sameKey(like string, n int) []string {
+	var out []string
+	for i := 0; len(out) < n; i++ {
+		if id := like + "-" + strconv.Itoa(i); attemptsKey(1, id) == attemptsKey(1, like) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// Records older than a day make room; from then on "no record" is no proof.
+func TestStatusNotFoundOnlyWhenNothingWasDropped(t *testing.T) {
+	smallKeys(t)
+	r := newRig(t, sim.Config{Outcome: sim.Approved})
+	wantApproved(t, r.authorize("s0", 100))
+	ids := sameKey("s0", 20)
+	wantStatus(t, r.status(ids[19], 100), "not_found", "")
+	start := time.Now()
+	r.host.Now = func() time.Time { return start.Add(keepAge + time.Hour) }
+	for _, id := range ids[:10] { // fills the key: s0, older than a day, gives way; later ones are refused
+		if a := r.authorize(id, 100); a.Exit != 0 && a.str("decline_code") != "storage_error" {
+			t.Fatalf("%s", a.Raw)
+		}
+	}
+	wantStatus(t, r.status(ids[19], 100), "pending", "")
+}
+
+// Within a day nothing is pushed out: a full record refuses the next payment.
 func TestOpenPaymentsAreNotPushedOut(t *testing.T) {
+	smallKeys(t)
 	r := newRig(t, sim.Config{Outcome: sim.Offline})
-	for i := 0; i < maxRecords; i++ {
-		wantDecline(t, r.authorize("s"+strconv.Itoa(i), 100), "outcome_unknown")
+	sent := 0
+	for _, id := range sameKey("s", 20) {
+		a := r.authorize(id, 100)
+		if a.str("decline_code") == "storage_error" {
+			break
+		}
+		wantDecline(t, a, "outcome_unknown")
+		sent++
 	}
-	wantDecline(t, r.authorize("one-more", 100), "storage_error")
-	if n := r.terms[0].AuthRequests(); n != maxRecords {
-		t.Fatalf("%d payments sent", n)
+	if n := r.terms[0].AuthRequests(); n != sent || sent == 0 || sent == 20 {
+		t.Fatalf("%d payments sent, %d answered unknown", n, sent)
 	}
-	r.host.Now = func() time.Time { return time.Now().Add(25 * time.Hour) } // the next day there is room
-	wantDecline(t, r.authorize("tomorrow", 100), "outcome_unknown")
+	start := time.Now()
+	r.host.Now = func() time.Time { return start.Add(keepAge + time.Hour) } // the next day there is room
+	wantDecline(t, r.authorize(sameKey("s", 21)[20], 100), "outcome_unknown")
 }
 
 // The host stopped an event in the middle: its sockets are closed by the next
@@ -293,8 +327,8 @@ func TestSlipLimits(t *testing.T) {
 
 // Every rule of judge, one at a time: change one field and it must not settle.
 func TestJudge(t *testing.T) {
-	ours := attempt{Amount: 1000, Seen: &seenInfo{Amount: 1000, Receipt: 7, HasRcpt: true, Trace: 41, TermID: "12345678", Acked: true}}
-	last := zvtInfo{HasResult: true, Amount: 1000, Receipt: 7, HasReceipt: true, Trace: 41, TerminalID: "12345678"}
+	ours := attempt{Amount: 1000, Seen: &seenInfo{Amount: 1000, Receipt: 7, HasRcpt: true, Trace: 41, TermID: "12345678", Date: "1224", Acked: true}}
+	last := zvtInfo{HasResult: true, Amount: 1000, Receipt: 7, HasReceipt: true, Trace: 41, TerminalID: "12345678", Date: "1224"}
 	if e := judge(ours, &last); e.kind != endPaid {
 		t.Fatalf("our own payment: %+v", e)
 	}
@@ -309,6 +343,7 @@ func TestJudge(t *testing.T) {
 		"trace":            func(a *attempt, s *seenInfo, l *zvtInfo) { l.Trace = 42 },
 		"amount":           func(a *attempt, s *seenInfo, l *zvtInfo) { l.Amount = 999 },
 		"terminal":         func(a *attempt, s *seenInfo, l *zvtInfo) { l.TerminalID = "87654321" },
+		"date":             func(a *attempt, s *seenInfo, l *zvtInfo) { l.Date = "1223" },
 		"no terminal":      func(a *attempt, s *seenInfo, l *zvtInfo) { l.TerminalID, s.TermID = "", "" },
 		"a reversal":       func(a *attempt, s *seenInfo, l *zvtInfo) { l.OrigTrace = 40 },
 		"nothing seen":     func(a *attempt, s *seenInfo, l *zvtInfo) { a.Seen = nil },

@@ -161,3 +161,10 @@ func TestSlugTableIsComplete(t *testing.T) {
 		}
 	}
 }
+
+// The card wait of up to 285 s comes with till 0.45.1; v0.45.0 cuts at 30 s.
+func TestNeedsTheTillThatGivesTheCardWait(t *testing.T) {
+	if m := loadManifest(t); m.MinPOS != "0.45.1" {
+		t.Fatalf("min_pos_version %q", m.MinPOS)
+	}
+}

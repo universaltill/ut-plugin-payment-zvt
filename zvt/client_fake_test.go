@@ -469,3 +469,18 @@ func TestABrokenWriteIsUnknown(t *testing.T) {
 		t.Fatalf("nothing written: %v", err)
 	}
 }
+
+// An approval that waited in the socket longer than the terminal waits for our
+// acknowledgement may already be reversed (2.2.8).
+func TestALateApprovalIsUnknown(t *testing.T) {
+	_, fc, clk := newFake(step{data: []byte{0x04, 0x0F, 0x09, 0x27, 0x00, 0x04, 0, 0, 0, 0, 0x10, 0x00, 0x06, 0x0F, 0x00}})
+	c := Resume(fc, Config{Password: "123456", Clock: clk, T3: 5 * time.Second, T4: 180 * time.Second}, nil, true)
+	if _, err := c.Await(context.Background()); !errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("late approval: %v", err)
+	}
+	_, fc, clk = newFake(step{data: []byte{0x04, 0x0F, 0x09, 0x27, 0x00, 0x04, 0, 0, 0, 0, 0x10, 0x00, 0x06, 0x0F, 0x00}})
+	c = Resume(fc, Config{Password: "123456", Clock: clk, T3: 5 * time.Second, T4: 180 * time.Second}, nil, false)
+	if res, err := c.Await(context.Background()); err != nil || !res.Approved {
+		t.Fatalf("approval read in time: %v %+v", err, res)
+	}
+}

@@ -9,7 +9,7 @@
   "markets": ["DE"],
   "runtime": "wasm",
   "device_arch": "any",
-  "min_pos_version": "0.45.0",
+  "min_pos_version": "0.45.1",
   "permissions": [
     "events:receive",
     "pos.tender",
@@ -198,6 +198,14 @@
       "type": "bool",
       "label": "payment_zvt.print_on_till.label",
       "help": "payment_zvt.print_on_till.help"
+    },
+    {
+      "key": "settle_by_last_transaction",
+      "default_value": false,
+      "scope": "register",
+      "type": "bool",
+      "label": "payment_zvt.settle_by_last_transaction.label",
+      "help": "payment_zvt.settle_by_last_transaction.help"
     }
   ],
   "entrypoint": "./bin/plugin.wasm",

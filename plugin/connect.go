@@ -37,7 +37,9 @@ func (h Host) connect(ctx context.Context, t terminal, cfg zvt.Config, owner str
 	h.logf("zvt: %s registration failed: %v", t.ReaderID(), err)
 	var neg *zvt.NegativeError
 	if errors.As(err, &neg) && !h.requireRegistration() {
-		return hd, c, false, "" // registration is optional (2.1)
+		// Registration is optional (2.1). Whatever an earlier login set stays in
+		// force, so receipt lines may still come: counted as printing.
+		return hd, c, true, ""
 	}
 	h.closeHandle(hd)
 	switch {

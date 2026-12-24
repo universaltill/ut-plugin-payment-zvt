@@ -99,14 +99,15 @@ type Config struct {
 	// AutoReverse: a transaction whose 04 0F was not acknowledged is reversed
 	// by the terminal (2.2.8). False = it stays booked (chapter 4.2 says the
 	// terminal shall not reverse). The two chapters disagree.
-	AutoReverse  bool
-	AckWait      time.Duration // wait for the ECR's 80 00, default 300ms (T3 is 5 s)
-	StatusCode   byte          // answer to 05 01 (chapter 11), default 00 ready
-	NoRepeat     bool          // refuses 06 20 with 84 83
-	SilentRepeat bool          // never answers 06 20
-	Exclusive    bool          // answers 84 9C while another connection has a transaction running
-	Now          func() time.Time
-	Log          func(dir string, frame []byte) // "ECR->PT" / "PT->ECR"
+	AutoReverse        bool
+	AckWait            time.Duration // wait for the ECR's 80 00, default 300ms (T3 is 5 s)
+	StatusCode         byte          // answer to 05 01 (chapter 11), default 00 ready
+	NoRepeat           bool          // refuses 06 20 with 84 83
+	SilentRepeat       bool          // never answers 06 20
+	RefuseRegistration bool          // answers 06 00 with 84 (other commands with the right password work)
+	Exclusive          bool          // answers 84 9C while another connection has a transaction running
+	Now                func() time.Time
+	Log                func(dir string, frame []byte) // "ECR->PT" / "PT->ECR"
 }
 
 // Sale is one booked transaction in the terminal's turnover storage.

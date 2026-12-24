@@ -107,7 +107,9 @@ func (h Host) eodTerminal(ctx clockCtx, end time.Time, t terminal, closeID strin
 	if h.hasOpenLink(t.Slot) { // the customer may still be paying
 		return fail(eodBusy, declineTerminalBusy)
 	}
-	handle, c, _, dc := h.connect(ctx, t, h.config(0, pw), "eod:"+closeID, end)
+	cfg := h.config(0, pw)
+	cfg.OnTick = h.beating(t.Slot, ls) // a day end can take minutes
+	handle, c, _, dc := h.connect(ctx, t, cfg, "eod:"+closeID, end)
 	if dc != "" {
 		return fail(eodFailed, dc)
 	}

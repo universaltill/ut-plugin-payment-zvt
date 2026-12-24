@@ -241,14 +241,16 @@ func TestStorageStaysBounded(t *testing.T) {
 	for i := 0; i < 300; i++ {
 		wantApproved(t, r.authorize("sale-"+strconv.Itoa(i), int64(100+i)))
 	}
-	if n := len(r.kv.m); n > 80 {
+	if n := len(r.kv.m); n > 100 { // 16 record keys per terminal, 64 socket keys, a few more
 		t.Fatalf("storage grew to %d keys: %v", n, r.kv.dump())
 	}
-	if l := r.attempts(1); len(l) != maxRecords {
-		t.Fatalf("attempts = %d, want %d", len(l), maxRecords)
+	if l := r.attempts(1); len(l) != 300 { // all of them are younger than a day
+		t.Fatalf("attempts = %d, want 300", len(l))
 	}
-	if v, _ := r.kv.Get(attemptsKey(1)); len(v) > 32<<10 {
-		t.Fatalf("storage %d bytes", len(r.kv.dump()))
+	for k, v := range r.kv.m {
+		if len(v) > maxKeyBytes {
+			t.Fatalf("%s holds %d bytes", k, len(v))
+		}
 	}
 }
 

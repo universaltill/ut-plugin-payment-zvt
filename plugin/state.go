@@ -3,7 +3,7 @@ package plugin
 // Plugin storage: a fixed set of keys, never a key per sale (the host caps a
 // plugin at 1,024 keys and gives the guest no delete; ADR-0196 rule 3).
 //
-//	attempts.<slot>    payments of one terminal (resume, idempotency)
+//	attempts.<slot>.<0..15> payments of one terminal, spread by request id
 //	refunds.<0..7>     refunds and reversals, spread by request id
 //	lease.<slot>       which running event uses the terminal, and how far it is
 //	cancel.<slot>      the payment the cashier wants to stop
@@ -26,26 +26,45 @@ import (
 	"math/rand/v2"
 	"strconv"
 	"time"
+
+	"github.com/universaltill/ut-plugin-payment-zvt/zvt"
 )
 
 const (
 	oldAttemptsKey = "attempts"
 	oldRefundsKey  = "refunds"
 	syncKey        = "last_receipt_sync"
-	maxRecords     = 40
+	attemptBuckets = 16
 	refundBuckets  = 8
 	handleKeys     = 64
 
-	// openRecordAge: an unsettled payment older than this may make room for a new
-	// one. By then a manager has closed it on the till.
-	openRecordAge = 24 * time.Hour
+	// keepAge: a record is kept at least this long, whatever comes after it. The
+	// till asks again for up to 330 s, and a manager may retry the next day.
+	// Records are never pushed out by count: a repeat whose record is gone would
+	// be sent as a new payment.
+	keepAge = 25 * time.Hour
 	// parkWindow is how long a socket is kept for a payment nobody reads.
 	parkWindow = 10 * time.Minute
 )
 
 var errStorage = errors.New("the record was not kept")
 
-func attemptsKey(slot int) string { return "attempts." + strconv.Itoa(slot) }
+// maxKeyBytes keeps a value under the host's 64 KiB. A variable for tests.
+var maxKeyBytes = 60 << 10
+
+func bucketOf(id string, n int) int {
+	f := fnv.New32a()
+	_, _ = f.Write([]byte(id))
+	return int(f.Sum32() % uint32(n))
+}
+
+func attemptsKey(slot int, id string) string {
+	return "attempts." + strconv.Itoa(slot) + "." + strconv.Itoa(bucketOf(id, attemptBuckets))
+}
+
+func attemptsBucketKey(slot, b int) string {
+	return "attempts." + strconv.Itoa(slot) + "." + strconv.Itoa(b)
+}
 
 // Attempt states.
 const (
@@ -65,12 +84,17 @@ type seenInfo struct {
 	TermID  string `json:"tid"`
 	Date    string `json:"date,omitempty"`
 	Last4   string `json:"last4,omitempty"`
-	Acked   bool   `json:"acked"` // our 80 00 went out: final on the terminal (2.2.8)
+	Acked   bool   `json:"acked"` // our 80 00 was handed to the host; whether it arrived is not known
+	AckedMs int64  `json:"acked_ms,omitempty"`
 }
 
-func seenOf(si *zvtInfo, acked bool) *seenInfo {
-	return &seenInfo{Code: si.ResultCode, Amount: si.Amount, Tip: si.Tip, Receipt: si.Receipt, HasRcpt: si.HasReceipt,
+func seenOf(si *zvtInfo, acked bool, now time.Time) *seenInfo {
+	s := &seenInfo{Code: si.ResultCode, Amount: si.Amount, Tip: si.Tip, Receipt: si.Receipt, HasRcpt: si.HasReceipt,
 		Trace: si.Trace, TermID: si.TerminalID, Date: si.Date, Last4: si.PANLast4, Acked: acked}
+	if acked {
+		s.AckedMs = now.UnixMilli()
+	}
+	return s
 }
 
 func (s *seenInfo) info() *zvtInfo {
@@ -135,10 +159,24 @@ type attemptList struct {
 	Dropped bool      `json:"dropped,omitempty"` // older records made room: "no record" is no proof any more
 }
 
-func (h Host) loadAttempts(slot int) (attemptList, error) {
+func (h Host) loadKey(key string) (attemptList, error) {
 	var l attemptList
-	err := h.get(attemptsKey(slot), &l)
+	err := h.get(key, &l)
 	return l, err
+}
+
+// loadAttempts returns every payment of a terminal.
+func (h Host) loadAttempts(slot int) (attemptList, error) {
+	var all attemptList
+	for b := 0; b < attemptBuckets; b++ {
+		l, err := h.loadKey(attemptsBucketKey(slot, b))
+		if err != nil {
+			return all, err
+		}
+		all.List = append(all.List, l.List...)
+		all.Dropped = all.Dropped || l.Dropped
+	}
+	return all, nil
 }
 
 // findAttempt looks for a payment on both terminals and in the 0.1.x records.
@@ -146,7 +184,7 @@ func (h Host) loadAttempts(slot int) (attemptList, error) {
 func (h Host) findAttempt(id string) (a attempt, found, complete bool, err error) {
 	complete = true
 	for i := 1; i <= slots; i++ {
-		l, err := h.loadAttempts(i)
+		l, err := h.loadKey(attemptsKey(i, id))
 		if err != nil {
 			return a, false, false, err
 		}
@@ -172,39 +210,44 @@ func (h Host) findAttempt(id string) (a attempt, found, complete bool, err error
 	return a, false, complete, nil
 }
 
-// putAttempt stores a payment (newest last). An open one is only pushed out
-// after openRecordAge; when there is no room the new one is refused.
+// putAttempt stores a payment (newest last). Only a record older than keepAge
+// makes room; when there is none the new one is refused, and nothing is sent.
 func (h Host) putAttempt(a attempt) error {
 	if a.ID == "" {
 		return errStorage
 	}
-	l, err := h.loadAttempts(a.Slot)
+	key := attemptsKey(a.Slot, a.ID)
+	l, err := h.loadKey(key)
 	if err != nil {
 		return err
 	}
-	list := make([]attempt, 0, maxRecords+1)
+	list := make([]attempt, 0, len(l.List)+1)
 	for _, o := range l.List {
 		if o.ID != a.ID {
 			list = append(list, o)
 		}
 	}
-	for len(list) >= maxRecords {
-		i := firstOf(list, func(o attempt) bool { return o.State == stateApproved })
-		if i < 0 {
-			i = firstOf(list, func(o attempt) bool { return h.unixNow()-o.At > int64(openRecordAge.Seconds()) })
+	l.List = append(list, a)
+	for {
+		b, _ := json.Marshal(l)
+		if len(b) <= maxKeyBytes {
+			break
 		}
+		i := firstOf(l.List[:len(l.List)-1], func(o attempt) bool { return h.aged(o.At) })
 		if i < 0 {
-			return fmt.Errorf("%d payments are still open: %w", len(list), errStorage)
+			return fmt.Errorf("%d payments of the last day fill the record: %w", len(l.List)-1, errStorage)
 		}
-		list = append(list[:i], list[i+1:]...)
+		l.List = append(l.List[:i], l.List[i+1:]...)
 		l.Dropped = true
 	}
-	l.List = append(list, a)
-	return h.put(attemptsKey(a.Slot), l)
+	return h.put(key, l)
 }
 
+func (h Host) aged(at int64) bool { return h.unixNow()-at > int64(keepAge.Seconds()) }
+
 func (h Host) dropAttempt(a attempt) {
-	l, err := h.loadAttempts(a.Slot)
+	key := attemptsKey(a.Slot, a.ID)
+	l, err := h.loadKey(key)
 	if err != nil {
 		h.logf("zvt: could not read the payment records: %v", err)
 		return
@@ -216,7 +259,7 @@ func (h Host) dropAttempt(a attempt) {
 		}
 	}
 	l.List = list
-	if err := h.put(attemptsKey(a.Slot), l); err != nil {
+	if err := h.put(key, l); err != nil {
 		h.logf("zvt: could not update the payment records: %v", err)
 	}
 }
@@ -332,12 +375,16 @@ const (
 	phaseCancelling   = "cancelling"
 )
 
-// lease says which event is using a terminal. It ends by itself when the host
-// has stopped that event.
+// lease says which event is using a terminal. The event writes Beat every few
+// seconds while it runs; a lease whose beat stopped belongs to an event the host
+// stopped or that crashed, and ends after leaseStale. A clock set back makes
+// every older lease look stale rather than reserved for hours. A manager can
+// free a terminal at once (readers op "release").
 type lease struct {
 	ID    string `json:"id"`
 	Token uint64 `json:"token"`
 	Until int64  `json:"until"`
+	Beat  int64  `json:"beat,omitempty"`
 	Phase string `json:"phase,omitempty"`
 	Text  string `json:"text,omitempty"` // slug of the terminal's last status message
 }
@@ -349,7 +396,41 @@ func (h Host) running(slot int) (lease, bool) {
 	if err := h.get(leaseKey(slot), &l); err != nil {
 		return lease{ID: "?"}, true
 	}
-	return l, l.Token != 0 && l.Until >= h.unixNow()
+	now := h.unixNow()
+	stale := int64(leaseStale.Seconds())
+	alive := l.Token != 0 && now <= l.Until && now >= l.Beat-clockSlack && now-l.Beat <= stale
+	return l, alive
+}
+
+const (
+	leaseStale = 20 * time.Second // no beat for this long: the event is gone
+	beatEvery  = 3 * time.Second
+	clockSlack = 5 // seconds a clock may step back before a lease counts as stale
+)
+
+// beat shows that the event holding l is alive.
+func (h Host) beat(slot int, l *lease) {
+	if l == nil || h.unixNow()-l.Beat < int64(beatEvery.Seconds()) {
+		return
+	}
+	l.Beat = h.unixNow()
+	b, _ := json.Marshal(l)
+	if err := h.KV.Put(leaseKey(slot), b); err != nil {
+		h.logf("zvt: could not renew the reservation of %s: %v", slotKey(slot), err)
+	}
+}
+
+// beating is an OnTick that only keeps the lease alive.
+func (h Host) beating(slot int, l *lease) func(*zvt.Client) {
+	return func(*zvt.Client) { h.beat(slot, l) }
+}
+
+// freeTerminal ends any reservation of slot. A manager's step: the event that
+// held it, if it still runs, is not stopped, and the terminal's own "busy"
+// answer protects a payment that is still on it.
+func (h Host) freeTerminal(slot int) error {
+	h.logf("zvt: %s freed by a manager", slotKey(slot))
+	return h.put(leaseKey(slot), nil)
 }
 
 // take reserves a terminal for one event. why is "" on success, terminal_busy
@@ -360,7 +441,8 @@ func (h Host) take(slot int, id string, until time.Time) (l *lease, why string) 
 	} else if busy {
 		return nil, declineTerminalBusy
 	}
-	l = &lease{ID: id, Token: rand.Uint64() | 1, Until: until.Unix() + 1, Phase: phaseNotOnMachine}
+	now := h.unixNow()
+	l = &lease{ID: id, Token: rand.Uint64() | 1, Until: until.Unix() + 1, Beat: now, Phase: phaseNotOnMachine}
 	if err := h.put(leaseKey(slot), l); err != nil {
 		h.logf("zvt: could not reserve %s: %v", slotKey(slot), err)
 		return nil, declineStorage
@@ -462,11 +544,7 @@ func (r refundRec) anyDone() bool {
 	return firstOf(r.Legs, func(l legRec) bool { return l.State == legDone }) >= 0
 }
 
-func refundsKey(id string) string {
-	f := fnv.New32a()
-	_, _ = f.Write([]byte(id))
-	return "refunds." + strconv.Itoa(int(f.Sum32()%refundBuckets))
-}
+func refundsKey(id string) string { return "refunds." + strconv.Itoa(bucketOf(id, refundBuckets)) }
 
 func (h Host) findRefund(id string) (refundRec, bool, error) {
 	for _, key := range []string{refundsKey(id), oldRefundsKey} {
@@ -494,20 +572,25 @@ func (h Host) putRefund(r refundRec) error {
 	if err := h.get(key, &l); err != nil {
 		return err
 	}
-	out := make([]refundRec, 0, maxRecords+1)
+	out := make([]refundRec, 0, len(l)+1)
 	for _, o := range l {
 		if o.ID != r.ID {
 			out = append(out, o)
 		}
 	}
-	for len(out) >= maxRecords {
-		i := firstOf(out, func(o refundRec) bool { return !o.open() })
+	out = append(out, r)
+	for {
+		b, _ := json.Marshal(out)
+		if len(b) <= maxKeyBytes {
+			break
+		}
+		i := firstOf(out[:len(out)-1], func(o refundRec) bool { return !o.open() && h.aged(o.At) })
 		if i < 0 {
-			return fmt.Errorf("%d refunds are still open: %w", len(out), errStorage)
+			return fmt.Errorf("%d refunds of the last day fill the record: %w", len(out)-1, errStorage)
 		}
 		out = append(out[:i], out[i+1:]...)
 	}
-	return h.put(key, append(out, r))
+	return h.put(key, out)
 }
 
 func (h Host) unixNow() int64 { return h.now().Unix() }

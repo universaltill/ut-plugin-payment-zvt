@@ -275,7 +275,7 @@ func (s *session) handle(f frameIn) bool {
 	switch {
 	case f.class == 0x06 && f.instr == 0x00:
 		r, ok := parseRegistration(f.data)
-		if !ok || !s.pwOK(r) {
+		if !ok || !s.pwOK(r) || cfg.RefuseRegistration {
 			return s.send(0x84, 0x6C, nil) // UNVERIFIED code
 		}
 		s.regCfg = f.data[3]

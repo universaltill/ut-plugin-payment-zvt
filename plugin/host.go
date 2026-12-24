@@ -65,6 +65,9 @@ type Host struct {
 	// LateAfter is how long a socket may lie unread before an approval waiting in
 	// it no longer counts. Zero = 3 s.
 	LateAfter time.Duration
+	// AckGrace: how long after our acknowledgement the terminal's last
+	// transaction may be trusted. Zero = 8 s.
+	AckGrace time.Duration
 }
 
 const (

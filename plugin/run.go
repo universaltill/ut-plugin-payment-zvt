@@ -53,7 +53,7 @@ const (
 // clientConfig wires the job into the client's read loop.
 func (h Host) clientConfig(j *job, cfg zvt.Config) zvt.Config {
 	cfg.OnInfo = func(si *zvtInfo, sent bool) {
-		j.op.Seen = seenOf(si, sent)
+		j.op.Seen = seenOf(si, sent, h.now())
 		if err := j.save(); err != nil {
 			h.logf("zvt: could not save the terminal's answer: %v", err)
 		}
@@ -68,6 +68,7 @@ func (h Host) clientConfig(j *job, cfg zvt.Config) zvt.Config {
 		}
 	}
 	cfg.OnTick = func(c *zvt.Client) {
+		h.beat(j.op.Slot, j.lease)
 		if !c.Accepted() {
 			return
 		}
@@ -122,6 +123,17 @@ func (h Host) start(ctx context.Context, j *job, cfg zvt.Config, send func(*zvt.
 	if err := j.save(); err != nil {
 		h.logf("zvt: not sent, the record was not kept: %v", err)
 		return stop(declineStorage)
+	}
+	// Storage has no compare-and-set: two events can both believe they reserved
+	// the terminal. Whoever wrote last holds it; everyone else stops here.
+	if j.lease != nil {
+		if cur, _ := h.running(j.op.Slot); cur.Token != j.lease.Token {
+			// The other call may be this same request, and the record on file may be its
+			// own: never dropped here. Nothing was sent, but this answer stays unknown.
+			h.logf("zvt: not sent, %s is now reserved by another call", j.t.ReaderID())
+			h.closeHandle(handle)
+			return ending{}
+		}
 	}
 	res, err := send(c)
 	return h.finish(ctx, j, cfg, handle, c, res, err)
@@ -240,6 +252,24 @@ func refusedCommand(code byte) string {
 	return declineTerminalBusy
 }
 
+func (h Host) ackGrace() time.Duration {
+	if h.AckGrace > 0 {
+		return h.AckGrace
+	}
+	return 8 * time.Second // the terminal's T3 of 5 s and a margin
+}
+
+// lastWrite is the last time this command or our acknowledgement went out.
+func (a *attempt) lastWrite() time.Time {
+	t := time.Unix(a.At, 0)
+	if a.Seen != nil && a.Seen.AckedMs > 0 {
+		if s := time.UnixMilli(a.Seen.AckedMs); s.After(t) {
+			t = s
+		}
+	}
+	return t
+}
+
 // provable: the terminal's last transaction could show what became of this one.
 func (a *attempt) provable() bool {
 	return a.Orig > 0 || (a.Seen != nil && a.Seen.Code == 0 && a.Seen.HasRcpt && a.Seen.Trace > 0)
@@ -247,6 +277,17 @@ func (a *attempt) provable() bool {
 
 // settle asks the terminal for its last transaction (06 20, 2.21) and compares.
 func (h Host) settle(ctx context.Context, j *job, cfg zvt.Config) ending {
+	if !h.settleByLast() {
+		h.logf("zvt: the open transaction on %s stays unknown; the terminal is not asked (settle_by_last_transaction is off)", j.t.ReaderID())
+		return ending{}
+	}
+	// "Acknowledged" only means that our 80 00 left the till. If it did not arrive,
+	// the terminal reverses after its own T3 (5 s, PA00P016 5.2.5; 2.2.8). Before
+	// that its last transaction can still show an approval that will not stand.
+	if left := h.ackGrace() - h.now().Sub(j.op.lastWrite()); left > 0 {
+		h.logf("zvt: too early to ask %s about the open transaction; again in %v", j.t.ReaderID(), left.Round(time.Second))
+		return ending{}
+	}
 	if j.op.Addr == "" || j.op.Addr != j.t.Addr() || h.checkTerminal(j.t) != "" {
 		h.logf("zvt: the address of %s changed; the open transaction cannot be checked", j.t.ReaderID())
 		return ending{}
@@ -254,7 +295,7 @@ func (h Host) settle(ctx context.Context, j *job, cfg zvt.Config) ending {
 	if ctx.Err() != nil {
 		return ending{}
 	}
-	cfg.OnInfo, cfg.OnStatus, cfg.OnTick = nil, nil, nil
+	cfg.OnInfo, cfg.OnStatus, cfg.OnTick = nil, nil, h.beating(j.op.Slot, j.lease)
 	handle, c, _, dc := h.connect(ctx, j.t, cfg, "ask:"+j.op.ID, j.end)
 	if dc != "" {
 		return ending{}
@@ -311,7 +352,7 @@ func judge(a attempt, last *zvtInfo) ending {
 	}
 	// Acknowledged, so final (2.2.8, 2.2.9). With print lines the payment is only
 	// final after the last line, and whether that arrived is not known.
-	if s.Acked && !a.Print && last.OrigTrace == 0 && last.HasReceipt && last.Receipt == s.Receipt && last.Trace == s.Trace {
+	if s.Acked && !a.Print && s.Date != "" && last.Date == s.Date && last.OrigTrace == 0 && last.HasReceipt && last.Receipt == s.Receipt && last.Trace == s.Trace {
 		return ending{kind: endPaid, info: s.info()}
 	}
 	return ending{last: last}

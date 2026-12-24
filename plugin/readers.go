@@ -29,7 +29,16 @@ const (
 // timed work, such as an automatic end-of-day (2.58).
 func (h Host) readers(ev event) Result {
 	rows := []readerState{}
-	if ev.Payload.Op == "state" {
+	if ev.Payload.Op == "release" { // a manager frees terminals left reserved (no till button yet)
+		for _, ref := range ev.Payload.Readers {
+			if t, ok := h.terminalByReader(ref); ok {
+				if err := h.freeTerminal(t.Slot); err != nil {
+					h.logf("zvt: could not free %s: %v", ref, err)
+				}
+			}
+		}
+	}
+	if ev.Payload.Op == "state" || ev.Payload.Op == "release" {
 		refs := ev.Payload.Readers
 		if len(refs) > maxStateReaders {
 			refs = refs[:maxStateReaders]
