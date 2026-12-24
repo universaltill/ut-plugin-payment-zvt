@@ -3,7 +3,8 @@ package main
 // Scripted ECR for the real-terminal tests (docs/real-terminal-test-plan.md):
 // cases a till never makes on purpose and a hand on a cable cannot time, such
 // as an approval (04 0F) that is never acknowledged. It speaks raw frames and
-// prints every one with the time since the payment command.
+// prints every one with the time since the payment command. What the terminal
+// sends is printed without card data (redact.go); what we send is printed raw.
 
 import (
 	"context"
@@ -97,7 +98,7 @@ func (l *link) read(d time.Duration) ([]zvt.APDU, error) {
 	if n > 0 {
 		fr := l.dec.Feed(buf[:n])
 		for _, a := range fr {
-			l.say("<- %s", hexOf(a))
+			l.say("<- %s", redacted(a)) // never raw: a real terminal sends the card number
 		}
 		return fr, nil
 	}

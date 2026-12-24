@@ -97,11 +97,16 @@ winner would have to write its approval.
 main gets 0.2.0 and the `ZVT_AUTO_APPROVE` gate in one publish.
 
 **New risks.**
-- No step closes an unknown payment record in the plugin (no till caller). They are kept; each of the 16 keys per terminal holds a few hundred
-  records, after which new sales on that key are refused with `storage_error` and nothing is sent.
+- Open records (pending or unknown) are never dropped, however old, and no step closes one in the plugin: nothing in the till calls such a
+  step. One record is about 130 to 210 bytes, so about 300 fill one of the 16 parts (60 KiB) of a terminal; from then on every new sale whose
+  request id falls into that part is refused with `storage_error` and nothing is sent. **A manager path is needed in the till** (mark an
+  unknown payment as checked on the terminal, which then lets the plugin close the record); until it exists, old approved records are the only
+  ones that make room.
 - A reservation left behind under a clock set back now holds until a second call has seen it unchanged for 20 s; a manager's `release` cannot
   shorten that. The terminal is free again after about 20 s plus the time to the next call.
 - `release` frees only reservations nobody renews, which end by themselves after 20 s; it is now mostly a no-op kept for the till's future button.
-- `zvt-sim script` prints raw frames, which on a real terminal carry the card number (BMP 22): test cards only, masked before writing down.
+- `zvt-sim script` printed the first 40 bytes of every terminal message raw, and receipt lines raw; on a real terminal those carry the card
+  number. Fixed after the merge (follow-up PR): fields 22, 23, 24, 2D, 2E, A7 and AF are dropped before printing, receipt lines have every
+  digit masked, a TLV value with eight or more digits in a row is masked, and a field the tool cannot walk is not printed.
 - 12 deliberate faults on the round-2 code: all caught. Three survived the first run (a lost call that kept renewing, the renewal count
   ignored, a holder that did not renew after its clock went back); tests were added for each.
