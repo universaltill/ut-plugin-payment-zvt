@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -247,8 +248,13 @@ func TestAnOpenRefundIsNeverPushedOut(t *testing.T) {
 	l := leg(ref, 90000, nil)
 	wantDecline(t, r.refundCall("open", 100, false, l), "outcome_unknown")
 	r.terms[0].Set(func(c *sim.Config) { c.RefundOutcome = "" })
-	for i := 0; i < 60; i++ {
-		wantApproved(t, r.refundCall("r"+string(rune('0'+i/10))+string(rune('0'+i%10)), 100, false, l))
+	for i, n := 0, 0; n < maxRecords+2; i++ { // all in the key that holds the open one
+		id := "r" + strconv.Itoa(i)
+		if refundsKey(id) != refundsKey("open") {
+			continue
+		}
+		n++
+		wantApproved(t, r.refundCall(id, 100, false, l))
 	}
 	n := len(r.terms[0].Refunds())
 	wantDecline(t, r.refundCall("open", 100, false, l), "outcome_unknown")

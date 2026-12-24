@@ -29,9 +29,13 @@ type fakeConn struct {
 	// failFrom > 0: the write with this index (0 = the command) and every
 	// later one fails, as on a link that died mid-sequence.
 	failFrom int
+	writeErr error // every write fails with it
 }
 
 func (f *fakeConn) Write(p []byte) error {
+	if f.writeErr != nil {
+		return f.writeErr
+	}
 	if f.failFrom > 0 && len(f.writes) >= f.failFrom {
 		return io.ErrClosedPipe
 	}
@@ -448,5 +452,20 @@ func TestAwaitRefusesConcurrentDrive(t *testing.T) {
 	c.mu.Unlock()
 	if _, err := c.Await(context.Background()); !errors.Is(err, ErrBusy) {
 		t.Errorf("Await while driven: %v", err)
+	}
+}
+
+// A write that broke may have reached the terminal. Only "nothing was written"
+// is a proof that no payment runs.
+func TestABrokenWriteIsUnknown(t *testing.T) {
+	c, fc, _ := newFake()
+	fc.writeErr = io.ErrClosedPipe
+	if _, err := c.Authorise(context.Background(), AuthOpts{Amount: 100}); !errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("broken write: %v", err)
+	}
+	c, fc, _ = newFake()
+	fc.writeErr = ErrNotWritten
+	if _, err := c.Authorise(context.Background(), AuthOpts{Amount: 100}); err == nil || errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("nothing written: %v", err)
 	}
 }
