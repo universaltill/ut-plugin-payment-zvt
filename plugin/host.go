@@ -62,6 +62,9 @@ type Host struct {
 	// the plugin stops reading. Zero = defaults.
 	Gate   time.Duration
 	Margin time.Duration
+	// LateAfter is how long a socket may lie unread before an approval waiting in
+	// it no longer counts. Zero = 3 s.
+	LateAfter time.Duration
 }
 
 const (

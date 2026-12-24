@@ -7,11 +7,17 @@ package zvt
 // is the 04 0F the earlier client had already read, nil if none. Call Await to
 // go on reading.
 //
+// late: the connection was left unread longer than a terminal waits for an
+// acknowledgement. An approval that was already waiting in it is then no proof:
+// the terminal got no answer in time and must reverse (2.2.8), so it ends as
+// ErrOutcomeUnknown unless the terminal sends the result again.
+//
 // Only a connection whose Client was Clean when it stopped may be resumed:
 // otherwise the read would start in the middle of a message.
-func Resume(conn Conn, cfg Config, prior *StatusInfo) *Client {
+func Resume(conn Conn, cfg Config, prior *StatusInfo, late bool) *Client {
 	c := NewClient(conn, cfg)
 	c.cur = &txn{kind: kindPayment, acked: true, t4: c.cfg.T4, info: prior, skipBase: c.dec.Skipped()}
+	c.backlog = late
 	return c
 }
 

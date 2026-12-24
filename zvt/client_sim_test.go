@@ -525,7 +525,7 @@ func TestResumeAcrossClients(t *testing.T) {
 		t.Fatalf("want pending unknown, got %v pending=%v", err, c1.Pending())
 	}
 	// a fresh client (the next host event) resumes the same socket.
-	c2 := zvt.Resume(conn, zvt.Config{Password: pw, Currency: 978}, nil)
+	c2 := zvt.Resume(conn, zvt.Config{Password: pw, Currency: 978}, nil, false)
 	res, err := c2.Await(bg())
 	if err != nil || !res.Approved {
 		t.Fatalf("resume: %v %+v", err, res)

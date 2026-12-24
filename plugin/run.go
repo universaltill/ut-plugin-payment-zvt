@@ -136,7 +136,11 @@ func (h Host) goOn(ctx context.Context, j *job, cfg zvt.Config) ending {
 		if j.t.Addr() == j.op.Addr {
 			h.logf("zvt: going on with the open transaction on %s", j.t.ReaderID())
 			_ = h.own(j.op.Handle, j.owner, j.end)
-			c := zvt.Resume(handleConn{h, j.op.Handle}, h.clientConfig(j, cfg), j.op.Seen.info())
+			prior := j.op.Seen.info()
+			if prior != nil && !j.op.Seen.Acked {
+				prior = nil // we never acknowledged it, so a completion does not make it final
+			}
+			c := zvt.Resume(handleConn{h, j.op.Handle}, h.clientConfig(j, cfg), prior, h.leftTooLong(j.op))
 			res, err := c.Await(ctx)
 			return h.finish(ctx, j, cfg, j.op.Handle, c, res, err)
 		}
@@ -149,6 +153,17 @@ func (h Host) goOn(ctx context.Context, j *job, cfg zvt.Config) ending {
 		}
 	}
 	return h.settle(ctx, j, cfg)
+}
+
+// leftTooLong: nobody read the socket for longer than a terminal waits for an
+// acknowledgement (T3, 5 s, less a margin; At is in whole seconds). An event the
+// host stopped has the older At of its start, which errs on the safe side.
+func (h Host) leftTooLong(a *attempt) bool {
+	limit := h.LateAfter
+	if limit <= 0 {
+		limit = 3 * time.Second
+	}
+	return h.now().Sub(time.Unix(a.At, 0)) > limit
 }
 
 // finish turns the client's answer into an ending and settles the socket.
@@ -245,12 +260,25 @@ func (h Host) settle(ctx context.Context, j *job, cfg zvt.Config) ending {
 		return ending{}
 	}
 	defer h.closeHandle(handle)
+	// "Acknowledged" means that our 80 00 left the till, not that it arrived. If it
+	// did not, the terminal reverses, but only once the card is out (2.2.8). So its
+	// last transaction is the last word only when it is ready again.
+	ready := false
+	if code, ok, err := c.Status(ctx); err != nil {
+		h.logf("zvt: %s gave no status: %v", j.t.ReaderID(), err)
+		return ending{}
+	} else if ready = ok && code == 0; !ready {
+		h.logf("zvt: %s is not ready (status %02X)", j.t.ReaderID(), code)
+	}
 	last, err := c.LastTransaction(ctx)
 	if err != nil {
 		h.logf("zvt: %s did not repeat its last transaction: %v", j.t.ReaderID(), err)
 		return ending{}
 	}
 	e := judge(*j.op, last)
+	if e.kind == endPaid && !ready {
+		return ending{last: last}
+	}
 	if e.kind == endUnknown && last != nil {
 		h.logf("zvt: the open transaction (%d) cannot be told from the last one on %s: receipt %d, trace %d, amount %d, result %02X, time %s",
 			j.op.Amount, j.t.ReaderID(), last.Receipt, last.Trace, last.Amount, last.ResultCode, last.Time)

@@ -2,17 +2,25 @@
 
 | Cashier sees / decline code | Meaning | What to do |
 |---|---|---|
-| `outcome_unknown` ("Payment not confirmed") | The terminal accepted the payment but the till never saw the result. It may have been charged. | Look at the terminal's display and receipt. "Check again" with the same sale resumes and reads the result. If the terminal charged and the sale is abandoned, reverse on the terminal itself. Never take a second card payment first. |
-| `refund_outcome_unknown` | A refund was sent and its result was not seen. It is never sent twice. | Check the terminal's receipt; refund on the terminal if needed. |
+| `outcome_unknown` on a payment | The command was sent and there was no clear end. It may have been charged. | Look at the terminal's receipt or journal and compare amount and time (`terminal_last` in the log helps). Asking again never charges twice. If the terminal charged and the sale is given up, reverse on the terminal. Never take a second card payment first. |
+| `outcome_unknown` on a refund | The refund was sent and its result was not seen. It is never sent twice. | While the customer is still at the terminal, try again: the till reads on. Otherwise check the terminal's receipt; a manager closes it on the till. |
+| `refund_denied` | The terminal refused the refund. No money was sent back. | Another card or another way. |
+| `refund_partial` | One card was paid back, another one not. | Try again: only the missing part is sent. |
+| `reader_timeout` | Nobody paid in time and the terminal confirmed the stop. Nothing was charged. | Pay again. |
+| `cancelled` | Cancelled on the till and confirmed by the terminal. Nothing was charged. | |
+| `payment_failed` | The terminal or its connection failed, not the card. | Look at the terminal's display. |
+| `printer_not_ready` | The terminal has no paper. Nothing was sent. | New paper roll. |
+| `storage_error`, `refund_storage_error` | The till could not keep the record, so nothing was sent. Also after 40 payments of one day that nobody cleared up. | Free disk space; close the open payments. |
+| `no_time_left` | The connection took the whole time of the call. Nothing was sent. | Try again; check the network. |
 | `terminal_unreachable` | Could not connect. Nothing was charged. | Terminal on and on the network? Address and port in Settings? Same subnet? |
-| `refund_not_sent` | The time for this refund ran out before it was sent. Nothing was refunded. | Refund again. |
-| `no_reply` | Connected, but no acknowledgement within the reply wait. Nothing was charged. | Raise "Terminal reply wait" only on a slow network; check the terminal is in ECR mode. |
+| `refund_not_sent` | The refund was not sent: no time left, or no paper in the terminal. No money was sent back. | Refund again. |
+| `no_reply` | Connected, but the terminal does not answer the login. No payment was sent. | Raise "Terminal reply wait" only on a slow network; check the terminal is in ECR mode. |
 | `invalid_reader` | The saved address is not a private IP address, or the port is bad, or terminal 2 repeats terminal 1. | Fix Settings. No connection was made. |
 | `not_configured` | No terminal address saved. | Add one in Settings. |
 | `not_permitted` | The host refused the address (grant). | Check the plugin's permissions are granted; the address must be the saved one. |
 | `registration_failed` | Login `06 00` refused while "require terminal login" is on. | Check the password; or turn the option off if the provider does not need it. |
 | `invalid_password` | The password is not six digits. | Fix Settings. |
-| `terminal_busy` | The terminal answered the command with a refusal (84 xx). | Finish or cancel what the terminal is doing; try again. The code meaning is UNVERIFIED. |
+| `terminal_busy` | Another payment, another till or the terminal itself is busy. Nothing was sent or accepted. | Finish or cancel what the terminal is doing; try again. |
 | `cancelled_on_terminal` / `declined` | The customer or the terminal stopped it. Nothing was charged. | Try again or pay another way. |
 | `unknown_original_payment` | No usable reference, another terminal's payment, or a reversal of an earlier day. | Refund on the terminal and note it in the till. |
 | `currency_mismatch` / `currency_unsupported` | Currency setting vs the sale. | Set "Card payment currency" to Automatic. |

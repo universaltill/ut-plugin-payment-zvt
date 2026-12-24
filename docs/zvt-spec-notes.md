@@ -1,49 +1,61 @@
 # ZVT spec notes
 
-Sources (public, freely downloadable from the VdTH portal, https://www.terminalhersteller.de/downloads.aspx):
+Sources (public, freely downloadable from the VdTH portal, https://www.terminalhersteller.de/downloads.aspx), read 2026-12-24:
 
-- PA00P015 "ECR-Interface ZVT-Protocol: Commands, Bitmaps, Error Messages", rev 13.09 (read by the BA, 2026-11-30).
-- PA00P016 "Transport-Protocol and Application-Protocol", rev 04 (read).
-- PA00P015 rev 13.14 is the newest listed and is **not read**: diff it against 13.09 before relying on anything here.
+- PA00P015 "ECR-Interface ZVT-Protocol: Commands, Bitmaps, Error Messages", rev 13.14 (section numbers below are from it), compared with 13.09.
+- PA00P016 "Transport-Protocol and Application-Protocol", rev 04.
 
-Nothing is copied from the spec and the PDFs are not committed (no stated redistribution licence). Cite by document and
-section. Everything in `zvt/` is built from the BA notes (ut-docs#515, `ba.md` section 2.1), hand-built golden vectors and
-this table. The "ZVT 700" name is not in the spec text: UNVERIFIED.
+Nothing is copied from the spec and the PDFs are not committed (no stated redistribution licence). Cite by document and section.
+**No real terminal has been used.** What the spec says is one thing, what a terminal does is another: see the last list.
 
-## Implemented from the notes
+## What the money rules rest on
 
-APDU framing (PA00P016 5.2); registration 06 00, authorisation 06 01, reversal 06 30, refund 06 31, end-of-day 06 50,
-turnover totals 06 10, abort 06 B0, status enquiry 05 01; PT messages intermediate status 04 FF, status information 04 0F,
-completion 06 0F, abort 06 1E; ECR ack 80 00 00; T3 5 s / T4 180 s; BMPs 04 0B 0C 0D 0E 19 22 27 29 3B 49 60 87 8A 8C;
-TLV tags 1F1F 1F36 1F3B 1F70.
+| Rule in this plugin | Source |
+|---|---|
+| No `80 00` after a payment command, or a dead link, is unknown. | PA00P016 3.4 lets the ECR repeat a command; that is not safe for money, because only the answer may be lost. Own decision. |
+| A payment is final when the terminal has our `80 00` for `04 0F`. With receipt lines sent to the till, only after the last line too. | 2.2.8, 2.2.9 |
+| `04 0F` is not the end. A second one can follow (wrong PIN, then the right one); `06 1E` after an approval means it failed. | 2.2.6, 2.2.9, PA00P016 5.2.6 |
+| After a doubt the till asks with Repeat Receipt `06 20`, service byte `03` (send the result, print nothing). | 2.2.9, 2.21 |
+| The answer is "the last transaction executed", whoever started it. No field carries a reference of the till, so it only settles our payment when receipt, trace, amount and terminal are those of a `04 0F` we had already acknowledged, or when a reversal names our trace (BMP 37). | 2.21.2, chapter 13 |
+| "Acknowledged" only means our `80 00` left the till. The last transaction settles a payment only when the terminal says it is ready (`05 01` answers `00`): a reversal waits until the card is out. | 2.2.8, chapter 11 |
+| An approval that lay unread in the socket for more than 3 s is not trusted; the terminal is asked. | 2.2.8; the 3 s are ours (T3 is 5 s) |
+| A payment whose `04 0F` never arrived stays unknown even if the terminal shows one of the same amount. | 2.2.8 says the terminal **must** reverse it, perhaps only after the card is removed; chapter 4.2 says it **shall not**. The two disagree. |
+| TLV `1F1F` is never sent. | Chapter 4.2: a number one behind the terminal's makes it reverse its last payment. A second till, a payment typed in on the terminal or a refund moves that number, so the tag could take back somebody else's payment. 0.1.x sent it. |
+| `06 B0` is a request. "Cancelled" is only said after `06 1E` `6C`. | 2.24: whether the terminal stops depends on its implementation and on the step it is in |
+| A refund `06 31` runs like a payment: the customer presents the card. | 2.15 |
 
-## UNVERIFIED (labelled `UNVERIFIED` in code too)
+## Data
 
-Not in the public notes, so chosen by this repo and to be checked on a real terminal or against 13.14:
+- BMP 60 (3.1.3): receipt range (2 x 2 bytes BCD), then for Girocard, JCB, Mastercard, Amex, VISA, Diners and the rest a one-byte **binary** count and a
+  6-byte BCD turnover, 53 bytes. A count above 255 does not fit: the amounts are right, the count is not. 0.1.x read an invented layout.
+- Bitmaps and their lengths: chapter 13. An unknown one still stops the reader; the bytes after it are dropped, never kept.
+- TLV tags can be three bytes (`1F8001`). A broken container does not lose the result, amount, receipt and trace.
+- Tag `1F2B` holds the trace when BMP 0B is `000000` (more than six digits).
+- `1F36`: the tip, already inside BMP 04.
+- Status Enquiry `05 01` ends with an optional version text and a status code (2.58.5, chapter 11).
+- Print lines `06 D1` / blocks `06 D3` (3.5, 3.6) arrive when registered with `82` in the config byte. Default character set CP437.
+- Result codes: chapter 10. The cashier never sees a code; it goes to the log.
 
-- Default password, and who sets it; whether `000000` is valid.
-- Value encodings: 1F1F (ASCII digits assumed), 1F70 (one byte 01 assumed), BER-style TLV lengths and container length of BMP 06.
-- BMP 0D format (MMDD assumed), BMP 0E (YYMM, dropped), BMP 3B length (8), BMP 37 length (3), BMP 22 LLVAR counts bytes and
-  length digits are F0..F9 bytes; BMP 9A (Geldkarte total) format: unknown, so parsing stops there and `EoDReport.Partial` is set.
-- BMP 60 record layout (brand id, count, amount, receipt range) and the numeric brand ids; real brand names and how Mastercard/Maestro
-  fold into Eurocard/remaining.
-- Result code values of BMP 27 other than 00 = success; error codes in 84 xx and 06 1E.
-- Intermediate-status table above 0x0F; the optional timeout byte layout of 04 FF.
-- Whether the PT expects an ack of 06 0F / 06 1E: we send `80 00 00` for both (every PT message is acknowledged, BA read of PA00P015 2.2); a failed write of that last ack does not change the outcome.
-- Whether 06 B0 is accepted mid-authorisation; bytes lost when a guest connection is cut; one-ECR-session limit.
-- Whether 05 01 is free of side effects; layout of 06 10 and 05 01 data.
-- Reversal after end-of-day; process-restart handle loss; tip model; 1F1F support on the pilot terminals; partial approval semantics.
-- 13.14 contents and whether TLS is available (PA00P016 rev 04 describes plain TCP).
+## UNVERIFIED on a real terminal
+
+- Default password `000000`; whether a terminal insists on registration.
+- Whether `06 20` repeats a payment whose completion was lost, what it returns after an automatic reversal and after an end-of-day, and whether every terminal has it.
+- In which steps `06 B0` is taken; whether `84 xx` or silence comes when it is not.
+- Whether a terminal keeps a payment alive when the socket stays open and unread between two calls; more than one ECR connection at a time.
+- The code a terminal answers when it is busy with another till (`84 9C` assumed: "please wait").
+- The order of the two slips when lines carry no type (merchant first assumed; `1F04` lets it change).
+- `05 01` may make a terminal start its own end-of-day (2.58).
+- The optional partial approval (`1F70`), pre-authorisation, DCC and vouchers are not used.
+- TLS: 13.14 section 1.3 points to PA00P016 rev 04 or later for it; rev 04 has no text about it.
 
 ## Security posture
 
 Plain TCP, no peer authentication, password sent in clear. Anyone on the shop LAN can talk to the terminal (ADR-0086 note).
 PAN and EF_ID are dropped inside `DecodeStatusInfo`; only brand/card-type bytes and last4 are kept.
 
-## Host harness findings (2026-11-30, part B, real wazero host + simulator)
+## Host harness findings (real wazero host + simulator)
 
-Measured in `harness/` with universal-till's `WasmRuntime` (read-only use): a TCP plugin's `payment.zvt.authorize` is cut at 30 s;
-the plugin answers at about 25 s; the socket stays open in the host's handle registry after the guest ends; a fresh instance resumes it
-by handle and reads the terminal's answer (one authorisation on the terminal). Moving the saved address mid-attempt makes the host refuse
-the old handle on its next call. **Still UNVERIFIED**: bytes the host had already read when a guest is cut mid-`tcp_read` (the simulator
-sends nothing during its delay, so none were in flight), handle loss across a till restart, and everything on real terminals.
+Measured in `harness/` with universal-till's `WasmRuntime` (read-only use). 2026-11-30: a socket stays open in the host's handle registry after the
+guest ends and a fresh instance reads on; moving the saved address makes the host refuse the old handle on its next call. 2026-12-24, against
+universal-till `main`: `authorize_wait_seconds` 285 reaches the plugin and a payment of 40 s is approved in one call; `.cancel` and `.status` run beside it.
+**Still UNVERIFIED**: bytes the host had already read when a guest is cut inside `tcp_read`.

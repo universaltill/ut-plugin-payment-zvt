@@ -30,6 +30,7 @@ require (
 	github.com/tetratelabs/wazero v1.12.0 // indirect
 	github.com/tiendc/go-deepcopy v1.7.2 // indirect
 	github.com/universaltill/universal-till/catimport v0.0.0 // indirect
+	github.com/universaltill/universal-till/reportspec v0.0.0 // indirect
 	github.com/xuri/efp v0.0.1 // indirect
 	github.com/xuri/excelize/v2 v2.11.0 // indirect
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9 // indirect
@@ -53,6 +54,8 @@ replace github.com/universaltill/universal-till => ../../universal-till
 replace github.com/universaltill/universal-till/sdk/plugin => ../../universal-till/sdk/plugin
 
 replace github.com/universaltill/universal-till/catimport => ../../universal-till/catimport
+
+replace github.com/universaltill/universal-till/reportspec => ../../universal-till/reportspec
 
 replace github.com/webview/webview_go => ../../universal-till/internal/thirdparty/webview_go
 

@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -281,4 +282,71 @@ func TestSecondSaleDoesNotCutARunningPayment(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	wantDecline(t, r.authorize("b", 2000), "terminal_busy")
 	wantApproved(t, <-done)
+}
+
+// Nobody read the socket for a while and the approval waited in it. The terminal
+// got no acknowledgement in time and may have taken the payment back (2.2.8): an
+// acknowledgement we send now makes nothing final.
+func TestAnApprovalFoundTooLateIsNotTrusted(t *testing.T) {
+	for _, reversed := range []bool{true, false} {
+		r := newRig(t, sim.Config{Outcome: sim.Approved, Delay: 1100 * time.Millisecond, AutoReverse: reversed})
+		r.host.LateAfter = 500 * time.Millisecond
+		wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
+		time.Sleep(900 * time.Millisecond) // the terminal waits 300 ms for our answer
+		a := r.authorize("s1", 1000)
+		want := "outcome_unknown"
+		if reversed {
+			want = "payment_failed" // its last transaction is the reversal of ours
+		}
+		wantDecline(t, a, want)
+	}
+}
+
+// The terminal still has the card and may be about to reverse. Its last
+// transaction is not the last word yet.
+func TestLostCompletionWaitsForAReadyTerminal(t *testing.T) {
+	r := newRig(t, sim.Config{Outcome: sim.LostCompletion, StatusCode: 0xDC})
+	wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
+	r.terms[0].Set(func(c *sim.Config) { c.StatusCode = 0 })
+	wantApproved(t, r.authorize("s1", 1000))
+}
+
+// The host stopped the event between "result stored" and "result acknowledged".
+// A completion read later does not make that result final.
+func TestAStoredButUnacknowledgedResultIsNotFinal(t *testing.T) {
+	for _, acked := range []bool{false, true} {
+		r := newRig(t, sim.Config{})
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		go func() {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				_, _ = c.Write([]byte{0x06, 0x0F, 0x00})
+			}
+		}()
+		r.setHostFor(1, ln)
+		r.settings["t3_seconds"] = "2"
+		term := r.host.terminalAt(1)
+		handle, err := r.host.openLink(term, time.Second, saleOwner("s1"), time.Now().Add(time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := attempt{ID: "s1", Slot: 1, Amount: 1000, Addr: term.Addr(), Handle: handle, State: statePending, At: time.Now().Unix(),
+			Seen: &seenInfo{Amount: 1000, Receipt: 101, HasRcpt: true, Trace: 41, TermID: "12345678", Date: "1224", Acked: acked}}
+		if err := r.host.putAttempt(a); err != nil {
+			t.Fatal(err)
+		}
+		got := r.authorize("s1", 1000)
+		if acked {
+			wantApproved(t, got)
+		} else {
+			wantDecline(t, got, "outcome_unknown")
+		}
+	}
 }

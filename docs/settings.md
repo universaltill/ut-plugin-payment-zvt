@@ -13,8 +13,10 @@ the `tcp:@setting:<hostKey>:<portKey>` grant, which splits only on `:`), checked
 | `t3_seconds` | number 2..20 | 5 | Wait for the terminal's acknowledgement. Not the customer's time at the terminal. |
 | `currency` | choice | auto | `auto` follows the sale. A manual choice must equal the sale's currency or the payment is declined. |
 | `require_registration` | bool | off | On: decline if the terminal does not accept login `06 00`. |
+| `print_on_till` | bool | off | On: the terminal hands its card slips to the till (`06 D1`). The customer's slip is printed on the till receipt; the merchant's slip is not printed anywhere yet. The terminal keeps this mode until the next login. |
 
 - Terminal 2 may not repeat terminal 1's address (it is then `needs_setup`).
 - Changing an address while a payment is unresolved moves the grant: the host refuses the old connection on its next call and the payment stays `outcome_unknown`.
-- Not shipped: tip, partial approval, "receipts on terminal" (nothing in this version prints through the ECR), a payment timeout (the 30 s gate is the host's).
+- A tip the customer adds on the terminal is reported as a tip. Not shipped: a tip asked by the till, partial approval.
+- How long a payment may take is the till's setting (card wait), not one of this plugin.
 - The second terminal is not collapsed or tabbed on the page (UX 1 asked for it; not verified that the form can).

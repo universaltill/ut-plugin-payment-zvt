@@ -81,6 +81,7 @@ type txn struct {
 	abortRq  bool
 	abortCd  byte
 	driving  bool
+	late     bool // the 04 0F in info was acknowledged too late to count
 	skipBase int
 	print    printer
 	final    []byte // data of the 06 0F
@@ -88,16 +89,19 @@ type txn struct {
 
 // Client speaks ZVT as the ECR over a Conn. One transaction at a time.
 type Client struct {
-	conn  Conn
-	cfg   Config
-	clk   Clock
-	dec   *Decoder
-	queue []APDU
-	buf   [2048]byte
-	wmu   sync.Mutex
-	mu    sync.Mutex
-	cur   *txn
-	stale bool // a transaction ended without its final PT message: late bytes may poison the next one
+	conn    Conn
+	cfg     Config
+	clk     Clock
+	dec     *Decoder
+	queue   []APDU
+	buf     [2048]byte
+	wmu     sync.Mutex
+	mu      sync.Mutex
+	cur     *txn
+	backlog bool // the next read may find messages that waited too long (Resume)
+	oldLeft int  // how many messages in queue did
+	old     bool // the message being handled did
+	stale   bool // a transaction ended without its final PT message: late bytes may poison the next one
 }
 
 func NewClient(conn Conn, cfg Config) *Client {
@@ -138,6 +142,10 @@ func (c *Client) next(ctx context.Context, deadline time.Time) (APDU, error) {
 		if len(c.queue) > 0 {
 			a := c.queue[0]
 			c.queue = c.queue[1:]
+			c.old = c.oldLeft > 0
+			if c.old {
+				c.oldLeft--
+			}
 			return a, nil
 		}
 		if err := ctx.Err(); err != nil {
@@ -160,11 +168,18 @@ func (c *Client) next(ctx context.Context, deadline time.Time) (APDU, error) {
 		if d, ok := ctx.Deadline(); ok {
 			slice = max(min(slice, d.Sub(c.clk.Now())), time.Millisecond)
 		}
+		if c.backlog {
+			slice = time.Millisecond
+		}
 		n, err := c.conn.Read(c.buf[:], slice)
 		if n > 0 {
 			c.queue = append(c.queue, c.dec.Feed(c.buf[:n])...)
+			if c.backlog && len(c.queue) > 0 {
+				c.backlog, c.oldLeft = false, len(c.queue)
+			}
 			continue
 		}
+		c.backlog = false
 		if err != nil && !errors.Is(err, ErrTimeout) {
 			return APDU{}, err
 		}
@@ -498,7 +513,7 @@ func (c *Client) step(t *txn, f APDU) (done bool, err error) {
 		// Another 04 0F may follow (a wrong PIN, then the right one): the last one
 		// counts, and T4 runs again (PA00P016 5.2.6).
 		c.mu.Lock()
-		t.acked, t.info = true, si
+		t.acked, t.info, t.late = true, si, c.old
 		c.mu.Unlock()
 		t.deadline = now.Add(c.wait(t))
 		if c.cfg.OnInfo != nil && t.kind == kindPayment {
@@ -507,7 +522,7 @@ func (c *Client) step(t *txn, f APDU) (done bool, err error) {
 		if err := c.ackPT(t); err != nil {
 			return false, err
 		}
-		if c.cfg.OnInfo != nil && t.kind == kindPayment {
+		if c.cfg.OnInfo != nil && t.kind == kindPayment && !t.late {
 			c.cfg.OnInfo(si, true)
 		}
 		return false, nil
@@ -581,6 +596,8 @@ func (c *Client) result(t *txn, noCompletion bool) (*Result, error) {
 	case t.aborted && t.info != nil && t.info.HasResult && t.info.ResultCode == 0:
 		// Approved, then "failed" (2.2.9): the two answers disagree.
 		return nil, fmt.Errorf("%w: aborted with %02X after an approval", ErrOutcomeUnknown, t.abortCd)
+	case !t.aborted && t.late && t.info != nil && t.info.HasResult && t.info.ResultCode == 0:
+		return nil, fmt.Errorf("%w: the approval was acknowledged too late", ErrOutcomeUnknown)
 	case t.aborted:
 		// terminal-side cancel or error: declined, nothing charged
 	case t.info == nil || !t.info.HasResult:
