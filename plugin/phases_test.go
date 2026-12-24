@@ -1,7 +1,10 @@
 package plugin
 
 import (
+	"bytes"
+	"net"
 	"testing"
+	"time"
 
 	"github.com/universaltill/ut-plugin-payment-zvt/sim"
 )
@@ -17,5 +20,70 @@ func TestARefusedCommandFreesTheSale(t *testing.T) {
 		if n, sum := r.terms[0].OpenTotal(); n != 1 || sum != 1000 {
 			t.Fatalf("%s: booked %d, %d", code, n, sum)
 		}
+	}
+}
+
+// A manager enters another device's address. That device has a last payment with
+// the same amount, receipt and trace: its answer says nothing about ours.
+func TestAnotherDeviceIsNeverAskedAboutOurPayment(t *testing.T) {
+	r := newRig(t, sim.Config{Outcome: sim.LostCompletion, NoRepeat: true})
+	wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
+	other := r.addTerminal(1, sim.Config{Outcome: sim.Approved}) // slot 1 now points there
+	wantApproved(t, r.authorize("s2", 1000))
+	wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
+	if n := other.Count(0x06, 0x20); n != 0 {
+		t.Fatalf("asked the other device %d times", n)
+	}
+}
+
+func TestASocketOfTheOldAddressIsClosed(t *testing.T) {
+	r := newRig(t, sim.Config{Outcome: sim.Approved, Delay: 1200 * time.Millisecond})
+	wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
+	if r.tcp.open() != 1 {
+		t.Fatal("the payment was not kept")
+	}
+	r.addTerminal(1, sim.Config{Outcome: sim.Approved})
+	wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
+	if r.tcp.open() != 0 {
+		t.Fatal("the old socket is still open")
+	}
+}
+
+// Time ran out in the middle of a message. The next call would start reading in
+// the wrong place and could take data for a result.
+func TestHalfAMessageIsNotReadOn(t *testing.T) {
+	r := newRig(t, sim.Config{})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				buf := make([]byte, 512)
+				for {
+					n, err := c.Read(buf)
+					if err != nil {
+						return
+					}
+					switch got := buf[:n]; { // our 80 00 00 may come in the same read
+					case bytes.HasPrefix(got, []byte{0x06, 0x00}):
+						_, _ = c.Write([]byte{0x80, 0, 0, 0x06, 0x0F, 0})
+					case bytes.Contains(got, []byte{0x06, 0x01}):
+						_, _ = c.Write([]byte{0x80, 0, 0, 0x04, 0x0F, 0x09, 0x27})
+					}
+				}
+			}()
+		}
+	}()
+	r.setHostFor(1, ln)
+	wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
+	if n := r.tcp.open(); n != 0 {
+		t.Fatalf("%d sockets kept\n%s", n, r.logText())
 	}
 }
