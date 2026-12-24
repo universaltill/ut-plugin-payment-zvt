@@ -79,6 +79,8 @@ type netTCP struct {
 	// dropOnAuth closes the connection right after a 06 01 is written: the
 	// terminal got the command, the link then died before any acknowledgement.
 	dropOnAuth bool
+	// speed divides read timeouts, for a clock that runs faster (rig.fast).
+	speed time.Duration
 	// onClose runs after a handle is closed (tests move the clock with it).
 	onClose func()
 }
@@ -138,6 +140,9 @@ func (n *netTCP) Read(h int32, buf []byte, timeout time.Duration) (int, error) {
 	c := n.get(h)
 	if c == nil {
 		return 0, &HostError{"tcp_read", CodeNotFound}
+	}
+	if n.speed > 0 {
+		timeout /= n.speed
 	}
 	_ = c.SetReadDeadline(time.Now().Add(timeout))
 	k, err := c.Read(buf)

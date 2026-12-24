@@ -3,7 +3,7 @@
 // part of the wasip1 plugin artifact.
 //
 //	zvt-sim serve  [-addr 127.0.0.1:20007] [-outcome approved] [-v]
-//	zvt-sim client [-addr 127.0.0.1:20007] [-password 123456] status|authorise|reversal|refund|eod [-amount N] [-receipt N]
+//	zvt-sim client [-addr 127.0.0.1:20007] [-password 123456] status|authorise|reversal|refund|last|totals|eod [-amount N] [-receipt N] [-print]
 package main
 
 import (
@@ -21,7 +21,7 @@ import (
 	"github.com/universaltill/ut-plugin-payment-zvt/zvt/tcpconn"
 )
 
-const outcomes = "approved declined timeout abort offline partial tip lost-status slow (empty = amount rule: .13 declined .99 timeout .98 offline .97 abort .96 lost-status .95 partial .55 tip .77 slow)"
+const outcomes = "approved declined timeout abort offline partial tip lost-status slow no-ack lost-completion abort-after-status wrong-pin busy paper-out locked (empty = amount rule: .13 declined .99 timeout .98 offline .97 abort .96 lost-status .95 partial .55 tip .77 slow)"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -52,10 +52,12 @@ func serve(args []string) error {
 	addr := fs.String("addr", "127.0.0.1:20007", "listen address (default ZVT port 20007)")
 	outcome := fs.String("outcome", "", "scripted outcome: "+outcomes)
 	password := fs.String("password", "123456", "registration password")
-	honour := fs.Bool("honour-abort", false, "honour 06 B0 during a slow transaction")
+	honour := fs.Bool("honour-abort", false, "honour 06 B0 during a transaction")
+	delay := fs.Duration("delay", 0, "time the customer needs before the result")
+	reverse := fs.Bool("auto-reverse", false, "take a payment back when its result was not acknowledged")
 	verbose := fs.Bool("v", false, "print every frame as hex")
 	fs.Parse(args)
-	cfg := sim.Config{Outcome: sim.Outcome(*outcome), Password: *password, HonourAbort: *honour}
+	cfg := sim.Config{Outcome: sim.Outcome(*outcome), Password: *password, HonourAbort: *honour, Delay: *delay, AutoReverse: *reverse, AckWait: 5 * time.Second}
 	if *verbose {
 		cfg.Log = func(dir string, f []byte) { fmt.Printf("%s % X\n", dir, f) }
 	}
@@ -73,6 +75,7 @@ func client(args []string) error {
 	password := fs.String("password", "123456", "ZVT password")
 	amount := fs.Int64("amount", 100, "amount in minor units")
 	receipt := fs.Int64("receipt", 0, "receipt number (reversal)")
+	printHere := fs.Bool("print", false, "ask the terminal for its receipt lines")
 	t4 := fs.Duration("t4", 30*time.Second, "wait for the result")
 	fs.Parse(args)
 	if fs.NArg() < 1 {
@@ -87,12 +90,28 @@ func client(args []string) error {
 	defer conn.Close()
 	c := zvt.NewClient(conn, zvt.Config{Password: *password, Currency: 978, T4: *t4})
 	ctx := context.Background()
-	switch cmd {
-	case "status":
-		if err := c.Status(ctx); err != nil {
+	if *printHere {
+		if err := c.Register(ctx, true, true); err != nil {
 			return err
 		}
-		fmt.Println("terminal alive")
+	}
+	switch cmd {
+	case "status":
+		code, ok, err := c.Status(ctx)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("terminal answers, status code %02X (sent: %v)\n", code, ok)
+	case "last":
+		si, err := c.LastTransaction(ctx)
+		if err != nil {
+			return err
+		}
+		if si == nil {
+			fmt.Println("the terminal has no last transaction")
+			return nil
+		}
+		printResult(&zvt.Result{Approved: si.ResultCode == 0, Info: si})
 	case "authorise", "reversal", "refund":
 		var r *zvt.Result
 		switch cmd {
@@ -111,14 +130,18 @@ func client(args []string) error {
 			return err
 		}
 		printResult(r)
-	case "eod":
-		rep, err := c.EndOfDay(ctx)
+	case "eod", "totals":
+		ask := c.EndOfDay
+		if cmd == "totals" {
+			ask = c.TurnoverTotals
+		}
+		rep, err := ask(ctx)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("total %d.%02d, %d brand rows, sum check: %v\n", rep.Total/100, rep.Total%100, len(rep.Brands), rep.Verify() == nil)
-		for _, b := range rep.Brands {
-			fmt.Printf("  %-10s %3d x %d.%02d  receipts %d..%d\n", b.Brand, b.Count, b.Amount/100, b.Amount%100, b.ReceiptFrom, b.ReceiptTo)
+		fmt.Printf("total %d.%02d, receipts %d..%d, sum check: %v\n", rep.Total/100, rep.Total%100, rep.Split.ReceiptFrom, rep.Split.ReceiptTo, rep.Verify() == nil)
+		for _, b := range rep.Split.Brands {
+			fmt.Printf("  %-10s %3d x %d.%02d\n", b.Brand, b.Count, b.Amount/100, b.Amount%100)
 		}
 	default:
 		usage()
@@ -135,5 +158,8 @@ func printResult(r *zvt.Result) {
 	if i := r.Info; i != nil {
 		fmt.Printf("result=%02X amount=%d terminal=%s trace=%d receipt=%d last4=%s tip=%d\n",
 			i.ResultCode, i.Amount, i.TerminalID, i.Trace, i.Receipt, i.PANLast4, i.Tip)
+	}
+	for _, rc := range r.Receipts {
+		fmt.Printf("--- slip ---\n%s\n", rc.Text())
 	}
 }

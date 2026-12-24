@@ -158,7 +158,7 @@ func (c *Client) next(ctx context.Context, deadline time.Time) (APDU, error) {
 		}
 		slice := min(rem, pollSlice)
 		if d, ok := ctx.Deadline(); ok {
-			slice = max(min(slice, time.Until(d)), time.Millisecond)
+			slice = max(min(slice, d.Sub(c.clk.Now())), time.Millisecond)
 		}
 		n, err := c.conn.Read(c.buf[:], slice)
 		if n > 0 {
@@ -484,9 +484,8 @@ func (c *Client) step(t *txn, f APDU) (done bool, err error) {
 			if c.cfg.OnStatus != nil {
 				c.cfg.OnStatus(st)
 			}
-			if st.T4Minutes > 0 {
-				t.t4 = time.Duration(st.T4Minutes) * time.Minute
-			}
+			// The PT may ask for more time. It never gets less than the caller set.
+			t.t4 = max(t.t4, time.Duration(st.T4Minutes)*time.Minute)
 		}
 		c.accept(t)
 		t.deadline = now.Add(c.wait(t))

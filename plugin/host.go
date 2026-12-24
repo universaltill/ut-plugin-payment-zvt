@@ -70,7 +70,6 @@ const (
 	hookGate      = 10 * time.Second // .status, .cancel, .readers
 	maxWait       = 300              // seconds; the contract's upper bound
 	longWait      = time.Minute      // from here on the plugin stops the payment itself before time runs out
-	askT3         = 3 * time.Second
 	dialTimeout   = 3 * time.Second
 	probeT3       = 2 * time.Second
 	probeDial     = 1500 * time.Millisecond

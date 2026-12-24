@@ -50,5 +50,7 @@ func (h Host) connect(ctx context.Context, t terminal, cfg zvt.Config, owner str
 }
 
 func (h Host) config(cur uint16, pw string) zvt.Config {
-	return zvt.Config{Password: pw, Currency: cur, Clock: clock{h}, T3: h.t3()}
+	// The event's own deadline ends the wait, not T4 (180 s): a terminal that only
+	// shows "insert card" for four minutes is not dead.
+	return zvt.Config{Password: pw, Currency: cur, Clock: clock{h}, T3: h.t3(), T4: maxWait * time.Second}
 }
