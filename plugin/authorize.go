@@ -182,7 +182,7 @@ func (h Host) closeSale(j *job, e ending) saleEnd {
 	case endRefused, endNotSent:
 		h.dropAttempt(*j.op)
 		if h.cancelWanted(j.op.Slot, j.op.ID) { // done with: the same request may be paid later
-			if err := h.KV.Put(cancelKey(j.op.Slot), nil); err != nil {
+			if err := h.put(cancelKey(j.op.Slot), nil); err != nil {
 				h.logf("zvt: could not clear the cancel: %v", err)
 			}
 		}

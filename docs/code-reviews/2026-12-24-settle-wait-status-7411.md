@@ -25,7 +25,9 @@ Cards: ut-docs#7411, ut-docs#1011. Stacked on PR 4 (0.1.2). Built from PA00P015 
 5. `.cancel` on a payment nobody reads sends `06 B0`. Whether a terminal takes it depends on its step (2.24). An approval always wins.
 6. An open refund is never dropped. With 40 open ones in one bucket, new refunds in that bucket are refused until they are closed, and the till's "Mark as handled" does not reach the plugin.
 7. Slip lines are stored for the last payment, card numbers masked by a digit-run and Luhn check. A terminal that prints a number with unusual separators could pass it.
-8. The day close count per card group is one byte on the wire and wrong above 255. The amounts are right.
+8. With a wrong terminal password payments still work, but a doubtful one cannot be checked and stays unknown. The plugin does not warn beforehand.
+9. The till logs every read that ends without data: about two lines a second while a customer is paying.
+10. The day close count per card group is one byte on the wire and wrong above 255. The amounts are right.
 
 ## Security and personal data
 
@@ -38,6 +40,8 @@ A merge to `main` with a new manifest version tags it and sends it to the market
 
 ## Tests
 
-Red first; the messages are in the PR. MUTATIONS
+Red first; the messages are in the PR. 35 deliberate faults on the money paths, all caught in the end. Seven got through at first and showed weak tests (an open refund
+pushed out, another device's answer, half a message, a broken write, a refund of another amount, a refused repeat, an old socket).
+The run on the till's real runtime found what the fake storage hid: the till refuses an empty value, so a terminal stayed reserved after each sale. The fake now refuses it too.
 
 Independent review: pending.

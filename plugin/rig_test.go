@@ -38,6 +38,9 @@ func (k *memKV) Get(key string) (string, error) {
 }
 
 func (k *memKV) Put(key string, v []byte) error {
+	if len(v) == 0 { // the till's plugin_storage.value is NOT NULL and an empty value arrives as NULL
+		return &HostError{"storage_set", CodeInternal}
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	switch k.lose {

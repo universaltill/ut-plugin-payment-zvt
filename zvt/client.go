@@ -35,7 +35,7 @@ type Config struct {
 	T4       time.Duration // PT 80 00 -> completion (default 180 s)
 	MaxData  int           // decoder cap (default DefaultMaxData)
 
-	// OnTick runs in the read loop, about four times a second.
+	// OnTick runs in the read loop, about twice a second.
 	OnTick func(*Client)
 	// OnInfo runs for every 04 0F: once before it is acknowledged (sent false)
 	// and once after the acknowledgement went out. The acknowledgement makes the
@@ -45,7 +45,8 @@ type Config struct {
 	OnStatus func(IntermediateStatus)
 }
 
-const pollSlice = 250 * time.Millisecond
+// The till logs every read that ends without data, so not too often.
+const pollSlice = 500 * time.Millisecond
 
 // Result is the outcome of an authorisation, reversal or refund that the
 // terminal answered.

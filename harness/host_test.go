@@ -463,6 +463,7 @@ func TestHostCancelBesideARunningPayment(t *testing.T) {
 func TestHostSettlesALostCompletion(t *testing.T) {
 	p := startSim(t, sim.Config{Outcome: sim.LostCompletion})
 	h := install(t, "com.test.zvt.settle")
+	h.set("password", "987654") // the question needs it, a payment does not
 	h.terminal(1, p)
 	h.sync()
 	wantApproved(t, h.authorize("l-1", 1200))

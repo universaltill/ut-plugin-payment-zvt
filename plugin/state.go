@@ -110,11 +110,12 @@ func (h Host) get(key string, v any) error {
 	return json.Unmarshal([]byte(raw), v)
 }
 
-// put writes one key and reads it back.
+// put writes one key and reads it back. nil clears it, as the word null: the
+// host refuses an empty value and has no delete.
 func (h Host) put(key string, v any) error {
-	b := []byte{}
-	if v != nil {
-		b, _ = json.Marshal(v)
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
 	}
 	if err := h.KV.Put(key, b); err != nil {
 		return err
@@ -296,7 +297,7 @@ func (h Host) closeOwned(handle int32, owner string) {
 
 func (h Host) closeHandle(handle int32) {
 	h.TCP.Close(handle)
-	if err := h.KV.Put(handleKey(int(handle)), nil); err != nil {
+	if err := h.put(handleKey(int(handle)), nil); err != nil {
 		h.logf("zvt: could not clear the socket record: %v", err)
 	}
 }
@@ -369,7 +370,7 @@ func (h Host) take(slot int, id string, until time.Time) (l *lease, why string) 
 
 func (h Host) release(slot int, l *lease) {
 	if cur, _ := h.running(slot); cur.Token == l.Token {
-		if err := h.KV.Put(leaseKey(slot), nil); err != nil {
+		if err := h.put(leaseKey(slot), nil); err != nil {
 			h.logf("zvt: could not release %s: %v", slotKey(slot), err)
 		}
 	}

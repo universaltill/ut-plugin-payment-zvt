@@ -19,6 +19,7 @@
 | `not_configured` | No terminal address saved. | Add one in Settings. |
 | `not_permitted` | The host refused the address (grant). | Check the plugin's permissions are granted; the address must be the saved one. |
 | `registration_failed` | Login `06 00` refused while "require terminal login" is on. | Check the password; or turn the option off if the provider does not need it. |
+| Payments work, but every doubtful one stays `outcome_unknown`; the log says `registration failed` or `did not repeat its last transaction`, code 6C | The terminal password is wrong. A payment needs none; checking one, refunds and the day end do. | Enter the terminal's ECR password in Settings. |
 | `invalid_password` | The password is not six digits. | Fix Settings. |
 | `terminal_busy` | Another payment, another till or the terminal itself is busy. Nothing was sent or accepted. | Finish or cancel what the terminal is doing; try again. |
 | `cancelled_on_terminal` / `declined` | The customer or the terminal stopped it. Nothing was charged. | Try again or pay another way. |
