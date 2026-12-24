@@ -34,6 +34,15 @@ type Config struct {
 	T3       time.Duration // command -> 80 00 (default 5 s)
 	T4       time.Duration // PT 80 00 -> completion (default 180 s)
 	MaxData  int           // decoder cap (default DefaultMaxData)
+
+	// OnTick runs in the read loop, about four times a second.
+	OnTick func(*Client)
+	// OnInfo runs for every 04 0F: once before it is acknowledged (sent false)
+	// and once after the acknowledgement went out. The acknowledgement makes the
+	// payment final on the terminal (2.2.8), so the caller can store it first.
+	OnInfo func(si *StatusInfo, sent bool)
+	// OnStatus runs for every 04 FF.
+	OnStatus func(IntermediateStatus)
 }
 
 const pollSlice = 250 * time.Millisecond
@@ -47,15 +56,17 @@ type Result struct {
 	Aborted         bool // terminal sent 06 1E
 	AbortCode       byte
 	AbortRequested  bool // we sent 06 B0 during this transaction
-	NoCompletion    bool // 04 0F seen but 06 0F never arrived
+	NoCompletion    bool // end-of-day only: 04 0F seen but 06 0F never arrived
+	Receipts        []Receipt
+	final           []byte
 	SkippedOversize int
 }
 
 type txnKind int
 
 const (
-	kindSimple txnKind = iota // registration, status: 80 00 then 06 0F within T3
-	kindPayment
+	kindSimple  txnKind = iota // registration, status, repeat receipt: moves no money, every message within T3
+	kindPayment                // authorisation, reversal, refund
 	kindEoD
 )
 
@@ -71,6 +82,8 @@ type txn struct {
 	abortCd  byte
 	driving  bool
 	skipBase int
+	print    printer
+	final    []byte // data of the 06 0F
 }
 
 // Client speaks ZVT as the ECR over a Conn. One transaction at a time.
@@ -140,6 +153,9 @@ func (c *Client) next(ctx context.Context, deadline time.Time) (APDU, error) {
 			lastTried = true
 			rem = time.Millisecond
 		}
+		if c.cfg.OnTick != nil {
+			c.cfg.OnTick(c)
+		}
 		slice := min(rem, pollSlice)
 		if d, ok := ctx.Deadline(); ok {
 			slice = max(min(slice, time.Until(d)), time.Millisecond)
@@ -157,10 +173,16 @@ func (c *Client) next(ctx context.Context, deadline time.Time) (APDU, error) {
 
 // Register sends 06 00. Failure is non-fatal to the caller by design
 // (registration is optional, PA00P015 section 2.1).
-func (c *Client) Register(ctx context.Context, intermediate bool) error {
-	var cfg byte // no print bits: the PT prints its own receipts
+//
+// printHere asks the PT to send its payment receipts line by line instead of
+// printing them. The PT keeps the setting until the next registration.
+func (c *Client) Register(ctx context.Context, intermediate, printHere bool) error {
+	var cfg byte
 	if intermediate {
 		cfg |= RegIntermediateStatus
+	}
+	if printHere {
+		cfg |= RegECRPrintsPayment | RegECRPrintsViaTextBlk
 	}
 	a, err := BuildRegistration(RegistrationOpts{Password: c.cfg.Password, Config: cfg, Currency: c.cfg.Currency})
 	if err != nil {
@@ -170,10 +192,35 @@ func (c *Client) Register(ctx context.Context, intermediate bool) error {
 	return err
 }
 
-// Status sends 05 01 and succeeds if the terminal acknowledges and completes.
-func (c *Client) Status(ctx context.Context) error {
-	_, err := c.run(ctx, BuildStatusEnquiry(), kindSimple)
-	return err
+// Status sends 05 01 and returns the terminal's status code (chapter 11). ok is
+// false when it completed without one.
+func (c *Client) Status(ctx context.Context) (code byte, ok bool, err error) {
+	res, err := c.run(ctx, BuildStatusEnquiry(), kindSimple)
+	if err != nil {
+		return 0, false, err
+	}
+	if res.Aborted {
+		return res.AbortCode, true, nil
+	}
+	code, ok = decodeTerminalStatus(res.final)
+	return code, ok, nil
+}
+
+// LastTransaction asks for the terminal's last transaction (06 20, nothing is
+// printed). It may belong to another till. nil means it has none to repeat.
+func (c *Client) LastTransaction(ctx context.Context) (*StatusInfo, error) {
+	a, err := BuildRepeatReceipt(c.cfg.Password)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.run(ctx, a, kindSimple)
+	if err != nil {
+		return nil, err
+	}
+	if res.Aborted || res.Info == nil || !res.Info.HasResult {
+		return nil, nil
+	}
+	return res.Info, nil
 }
 
 // Authorise sends 06 01. On ErrOutcomeUnknown the transaction stays pending
@@ -233,19 +280,23 @@ func (c *Client) report(ctx context.Context, build func(string) (APDU, error)) (
 		return nil, &AbortError{Code: res.AbortCode}
 	}
 	si := res.Info
-	rep := &EoDReport{ResultCode: si.ResultCode, Total: si.Amount, Brands: si.Brands, Trace: si.Trace,
-		Time: si.Time, Date: si.Date, Partial: si.Unparsed}
+	rep := &EoDReport{ResultCode: si.ResultCode, Total: si.Amount, Trace: si.Trace, TerminalID: si.TerminalID,
+		Time: si.Time, Date: si.Date, Partial: si.Unparsed || si.SplitBad}
+	if si.Split != nil {
+		rep.Split, rep.HasSplit = *si.Split, true
+	}
 	if si.ResultCode != 0 {
 		return nil, &AbortError{Code: si.ResultCode}
 	}
 	return rep, nil
 }
 
-// Abort sends 06 B0. It returns once written: the outcome is whatever the
-// pending transaction then reports. UNVERIFIED: terminals may ignore it.
+// Abort sends 06 B0 for the running, acknowledged transaction. It returns once
+// written: the outcome is whatever the transaction then reports. A terminal may
+// refuse or ignore it (2.24).
 func (c *Client) Abort() error {
 	c.mu.Lock()
-	if c.cur == nil {
+	if c.cur == nil || !c.cur.acked {
 		c.mu.Unlock()
 		return ErrNoPending // never send 06 B0 outside a transaction: its answer would poison the next one
 	}
@@ -299,6 +350,9 @@ func (c *Client) run(ctx context.Context, a APDU, kind txnKind) (*Result, error)
 	if err := c.send(a); err != nil {
 		c.finish()
 		c.markStale()
+		if kind != kindSimple && !errors.Is(err, ErrNotWritten) {
+			return nil, fmt.Errorf("%w: the command may have been written: %w", ErrOutcomeUnknown, err)
+		}
 		return nil, err
 	}
 	t.deadline = c.clk.Now().Add(c.cfg.T3)
@@ -363,11 +417,13 @@ func (c *Client) readFailed(ctx context.Context, t *txn, err error) (*Result, er
 		return c.unknown(t, ctx.Err(), true)
 	case !t.acked && abortRq:
 		return c.unknown(t, fmt.Errorf("no acknowledgement after abort request: %w", err), false)
-	case !t.acked && t.kind != kindSimple && !errors.Is(err, ErrTimeout):
-		// The command was written and the link died before any acknowledgement:
-		// the terminal may have read it and started the transaction. Only a
-		// clean T3 silence is evidence that nothing was accepted.
-		return c.unknown(t, fmt.Errorf("link lost before the acknowledgement: %w", err), false)
+	case !t.acked && t.kind != kindSimple:
+		// The command was written. Neither silence nor a dead link proves that the
+		// terminal did not take it.
+		if errors.Is(err, ErrTimeout) {
+			err = ErrNoAck
+		}
+		return c.unknown(t, fmt.Errorf("no acknowledgement: %w", err), false)
 	case !t.acked:
 		c.finish()
 		c.markStale()
@@ -379,8 +435,8 @@ func (c *Client) readFailed(ctx context.Context, t *txn, err error) (*Result, er
 		c.finish()
 		c.markStale()
 		return nil, fmt.Errorf("%w: %w", ErrNoCompletion, err)
-	case t.info != nil && t.info.HasResult:
-		// 04 0F is the decision data; only the completion was lost.
+	case t.kind == kindEoD && t.info != nil && t.info.HasResult:
+		// The totals are here; only the completion was lost.
 		c.finish()
 		c.markStale()
 		return c.result(t, true)
@@ -388,7 +444,7 @@ func (c *Client) readFailed(ctx context.Context, t *txn, err error) (*Result, er
 		// Gate expired: keep the handle so Await can resume this transaction.
 		return c.unknown(t, ctx.Err(), true)
 	case errors.Is(err, ErrTimeout):
-		return c.unknown(t, errors.New("T4 expired without 04 0F"), false)
+		return c.unknown(t, errors.New("T4 expired before the end of the transaction"), false)
 	default:
 		return c.unknown(t, err, false)
 	}
@@ -411,7 +467,7 @@ func (c *Client) step(t *txn, f APDU) (done bool, err error) {
 			return false, &NegativeError{Code: f.Instr}
 		}
 		if !t.acked {
-			t.acked = true
+			c.accept(t)
 			if t.kind == kindSimple {
 				t.deadline = now.Add(c.cfg.T3)
 			} else {
@@ -422,40 +478,80 @@ func (c *Client) step(t *txn, f APDU) (done bool, err error) {
 	case f.Class == 0x04 && f.Instr == 0xFF:
 		st, derr := DecodeIntermediate(f.Data)
 		if derr == nil {
-			t.statuses = append(t.statuses, st)
+			if len(t.statuses) < 64 {
+				t.statuses = append(t.statuses, st)
+			}
+			if c.cfg.OnStatus != nil {
+				c.cfg.OnStatus(st)
+			}
 			if st.T4Minutes > 0 {
 				t.t4 = time.Duration(st.T4Minutes) * time.Minute
 			}
 		}
-		t.acked = true
-		t.deadline = now.Add(t.t4)
+		c.accept(t)
+		t.deadline = now.Add(c.wait(t))
 		return false, c.ackPT(t)
 	case f.Class == 0x04 && f.Instr == 0x0F:
 		si, derr := DecodeStatusInfo(f.Data)
 		if derr != nil {
 			return false, fmt.Errorf("%w: %v", ErrOutcomeUnknown, derr)
 		}
+		// Another 04 0F may follow (a wrong PIN, then the right one): the last one
+		// counts, and T4 runs again (PA00P016 5.2.6).
+		c.mu.Lock()
 		t.acked, t.info = true, si
-		t.deadline = now.Add(c.cfg.T3) // only the completion is left to wait for
-		return false, c.ackPT(t)
+		c.mu.Unlock()
+		t.deadline = now.Add(c.wait(t))
+		if c.cfg.OnInfo != nil && t.kind == kindPayment {
+			c.cfg.OnInfo(si, false)
+		}
+		if err := c.ackPT(t); err != nil {
+			return false, err
+		}
+		if c.cfg.OnInfo != nil && t.kind == kindPayment {
+			c.cfg.OnInfo(si, true)
+		}
+		return false, nil
 	case f.Class == 0x06 && f.Instr == 0x0F:
-		t.acked = true
+		c.accept(t)
+		t.final = f.Data
 		c.ackFinal()
 		return true, nil
 	case f.Class == 0x06 && f.Instr == 0x1E:
-		t.acked, t.aborted = true, true
+		c.accept(t)
+		t.aborted = true
 		if len(f.Data) > 0 {
 			t.abortCd = f.Data[0]
 		}
 		c.ackFinal()
 		return true, nil
 	default:
-		// Print lines, text blocks and anything else the PT sends inside the
-		// sequence: acknowledge, keep the connection alive, ignore content.
-		t.acked = true
-		t.deadline = now.Add(t.t4)
+		// Print lines are kept, everything else is ignored; all are acknowledged.
+		if f.Class == 0x06 && f.Instr == 0xD1 {
+			t.print.feedLine(f.Data)
+		} else if f.Class == 0x06 && f.Instr == 0xD3 {
+			t.print.feedBlock(f.Data)
+		}
+		c.accept(t)
+		t.deadline = now.Add(c.wait(t))
 		return false, c.ackPT(t)
 	}
+}
+
+// accept notes that the terminal answered the running command. Abort and
+// Accepted may be called from another goroutine.
+func (c *Client) accept(t *txn) {
+	c.mu.Lock()
+	t.acked = true
+	c.mu.Unlock()
+}
+
+// wait is how long the next message of the PT may take.
+func (c *Client) wait(t *txn) time.Duration {
+	if t.kind == kindSimple {
+		return c.cfg.T3
+	}
+	return t.t4
 }
 
 func (c *Client) ackPT(t *txn) error {
@@ -477,11 +573,15 @@ func (c *Client) ackFinal() {
 
 func (c *Client) result(t *txn, noCompletion bool) (*Result, error) {
 	r := &Result{Info: t.info, Statuses: t.statuses, Aborted: t.aborted, AbortCode: t.abortCd,
-		AbortRequested: c.abortRequested(t), NoCompletion: noCompletion, SkippedOversize: c.dec.Skipped() - t.skipBase}
+		AbortRequested: c.abortRequested(t), NoCompletion: noCompletion, SkippedOversize: c.dec.Skipped() - t.skipBase,
+		Receipts: t.print.all(), final: t.final}
 	if t.kind == kindSimple {
 		return r, nil
 	}
 	switch {
+	case t.aborted && t.info != nil && t.info.HasResult && t.info.ResultCode == 0:
+		// Approved, then "failed" (2.2.9): the two answers disagree.
+		return nil, fmt.Errorf("%w: aborted with %02X after an approval", ErrOutcomeUnknown, t.abortCd)
 	case t.aborted:
 		// terminal-side cancel or error: declined, nothing charged
 	case t.info == nil || !t.info.HasResult:

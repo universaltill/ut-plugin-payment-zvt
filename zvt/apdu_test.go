@@ -93,8 +93,9 @@ func TestDecoderOversizeIsSkippedNotAllocated(t *testing.T) {
 			t.Fatalf("buffered %d bytes of an oversize frame", d.Pending())
 		}
 	}
-	if len(got) != 1 || got[0].Instr != 0x0F {
-		t.Fatalf("got %+v, want only the small completion frame", got)
+	// the oversize one comes without data, so that it can still be acknowledged
+	if len(got) != 2 || got[0].Instr != 0xD3 || got[0].Data != nil || got[1].Instr != 0x0F {
+		t.Fatalf("got %+v, want the empty text block and the completion", got)
 	}
 	if d.Skipped() != 1 {
 		t.Errorf("skipped = %d, want 1", d.Skipped())

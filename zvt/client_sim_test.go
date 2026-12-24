@@ -75,7 +75,7 @@ func bg() context.Context { return context.Background() }
 func TestApprovedAgainstSimulator(t *testing.T) {
 	term, lg, dial := start(t, sim.Config{Outcome: sim.Approved})
 	c := dial(zvt.Config{Currency: 978})
-	if err := c.Register(bg(), true); err != nil {
+	if err := c.Register(bg(), true, false); err != nil {
 		t.Fatal(err)
 	}
 	res, err := c.Authorise(bg(), zvt.AuthOpts{Amount: 1999})
@@ -210,10 +210,12 @@ func TestNoAckWithinT3(t *testing.T) {
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer ln.Close()
 	go func() {
-		c, err := ln.Accept()
-		if err == nil {
-			defer c.Close()
-			io.Copy(io.Discard, c) // accepts, never answers
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() { defer c.Close(); io.Copy(io.Discard, c) }() // accepts, never answers
 		}
 	}()
 	conn, err := tcpconn.Dial(ln.Addr().String(), time.Second)
@@ -223,8 +225,18 @@ func TestNoAckWithinT3(t *testing.T) {
 	defer conn.Close()
 	c := zvt.NewClient(conn, zvt.Config{Password: pw, T3: 150 * time.Millisecond})
 	_, err = c.Authorise(bg(), zvt.AuthOpts{Amount: 1000})
-	if !errors.Is(err, zvt.ErrNoAck) {
-		t.Fatalf("err = %v, want ErrNoAck", err)
+	if !errors.Is(err, zvt.ErrNoAck) || !errors.Is(err, zvt.ErrOutcomeUnknown) {
+		t.Fatalf("err = %v, want ErrNoAck inside ErrOutcomeUnknown", err)
+	}
+	// a command that moves no money: plain silence
+	conn2, err := tcpconn.Dial(ln.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn2.Close()
+	c = zvt.NewClient(conn2, zvt.Config{Password: pw, T3: 150 * time.Millisecond})
+	if err := c.Register(bg(), false, false); !errors.Is(err, zvt.ErrNoAck) || errors.Is(err, zvt.ErrOutcomeUnknown) {
+		t.Fatalf("registration: %v, want a plain ErrNoAck", err)
 	}
 }
 
@@ -272,41 +284,48 @@ func TestGateExpiryKeepsHandleAndResumeDoesNotDoubleCharge(t *testing.T) {
 	}
 }
 
-func TestLostStatusInfoSyncReversesOrConfirms(t *testing.T) {
-	for _, tc := range []struct {
-		name         string
-		mirrorLost   bool
-		wantReversed bool
-	}{
-		{"ECR mirrors the PT's last receipt: lost sale stays booked", true, false},
-		{"ECR mirrors the older receipt (-1): PT reverses the lost sale", false, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			term, _, dial := start(t, sim.Config{Outcome: sim.Approved})
-			c1 := dial(zvt.Config{})
-			r1, err := c1.Authorise(bg(), zvt.AuthOpts{Amount: 1000})
-			if err != nil || r1.Info.Receipt != 101 {
-				t.Fatalf("first sale: %+v %v", r1, err)
-			}
-			term.SetOutcome(sim.LostStatus)
-			c2 := dial(zvt.Config{})
-			if _, err := c2.Authorise(bg(), zvt.AuthOpts{Amount: 2000}); !errors.Is(err, zvt.ErrOutcomeUnknown) {
-				t.Fatalf("lost status: %v, want ErrOutcomeUnknown", err)
-			}
-			term.SetOutcome(sim.Approved)
-			sync := "0101" // what the ECR last saw
-			if tc.mirrorLost {
-				sync = "0102" // what the PT says it last booked
-			}
-			c3 := dial(zvt.Config{})
-			if _, err := c3.Authorise(bg(), zvt.AuthOpts{Amount: 3000, ReceiptSync: &sync}); err != nil {
-				t.Fatal(err)
-			}
-			sales := term.Sales()
-			if len(sales) != 3 || sales[1].Amount != 2000 || sales[1].Reversed != tc.wantReversed || sales[2].Reversed {
-				t.Errorf("sales = %+v, lost sale reversed want %v", sales, tc.wantReversed)
-			}
-		})
+func TestLastTransaction(t *testing.T) {
+	term, _, dial := start(t, sim.Config{Outcome: sim.Approved})
+	if si, err := dial(zvt.Config{}).LastTransaction(bg()); err != nil || si != nil {
+		t.Fatalf("empty terminal: %+v %v", si, err)
+	}
+	c := dial(zvt.Config{})
+	r, err := c.Authorise(bg(), zvt.AuthOpts{Amount: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	si, err := c.LastTransaction(bg())
+	if err != nil || si.Receipt != r.Info.Receipt || si.Trace != r.Info.Trace || si.Amount != 1000 || si.OrigTrace != 0 {
+		t.Fatalf("%+v %v", si, err)
+	}
+	if _, err := c.Reverse(bg(), zvt.ReversalOpts{Receipt: r.Info.Receipt}); err != nil {
+		t.Fatal(err)
+	}
+	if si, err = c.LastTransaction(bg()); err != nil || si.OrigTrace != r.Info.Trace {
+		t.Fatalf("a reversal names the trace it reversed: %+v %v", si, err)
+	}
+	if n := term.AuthRequests(); n != 1 {
+		t.Fatalf("%d payments", n)
+	}
+	term.Set(func(c *sim.Config) { c.NoRepeat = true })
+	var neg *zvt.NegativeError
+	if _, err := c.LastTransaction(bg()); !errors.As(err, &neg) {
+		t.Fatalf("refused: %v", err)
+	}
+}
+
+func TestReceiptsArePrintedHereWhenAsked(t *testing.T) {
+	_, _, dial := start(t, sim.Config{Outcome: sim.Approved})
+	c := dial(zvt.Config{})
+	if err := c.Register(bg(), true, true); err != nil {
+		t.Fatal(err)
+	}
+	r, err := c.Authorise(bg(), zvt.AuthOpts{Amount: 1000})
+	if err != nil || !r.Approved || len(r.Receipts) != 2 {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if tx := r.Receipts[0].Text() + r.Receipts[1].Text(); !strings.Contains(tx, "HÄNDLERBELEG") || !strings.Contains(tx, "KUNDENBELEG") || strings.Contains(tx, testPAN) {
+		t.Fatalf("%s", tx)
 	}
 }
 
@@ -314,7 +333,7 @@ func TestAbortRequestedDuringSlowTransaction(t *testing.T) {
 	run := func(t *testing.T, honour bool, steps int) *zvt.Result {
 		_, _, dial := start(t, sim.Config{Outcome: sim.Slow, HonourAbort: honour, SlowSteps: steps, SlowDelay: 20 * time.Millisecond})
 		c := dial(zvt.Config{})
-		if err := c.Register(bg(), true); err != nil {
+		if err := c.Register(bg(), true, false); err != nil {
 			t.Fatal(err)
 		}
 		type out struct {
@@ -382,13 +401,13 @@ func TestReversalAndRefund(t *testing.T) {
 
 func TestRegistrationAndStatus(t *testing.T) {
 	_, _, dial := start(t, sim.Config{})
-	if err := dial(zvt.Config{}).Register(bg(), false); err != nil {
+	if err := dial(zvt.Config{}).Register(bg(), false, false); err != nil {
 		t.Errorf("register: %v", err)
 	}
-	if err := dial(zvt.Config{}).Status(bg()); err != nil {
-		t.Errorf("status: %v", err)
+	if code, ok, err := dial(zvt.Config{}).Status(bg()); err != nil || !ok || code != 0 {
+		t.Errorf("status: %02X %v %v", code, ok, err)
 	}
-	err := dial(zvt.Config{Password: "654321"}).Register(bg(), false)
+	err := dial(zvt.Config{Password: "654321"}).Register(bg(), false, false)
 	var ne *zvt.NegativeError
 	if !errors.As(err, &ne) || ne.Code != 0x6C {
 		t.Errorf("wrong password: %v, want NegativeError 6C", err)
@@ -400,7 +419,7 @@ func TestRegistrationAndStatus(t *testing.T) {
 func TestEndOfDayReconciliationGolden(t *testing.T) {
 	term, _, dial := start(t, sim.Config{})
 	term.Seed(sim.BrandGirocard, 20, 42630)
-	term.Seed(sim.BrandEurocard, 6, 11900) // Mastercard row on the pilot receipt; count not on the card (illustrative)
+	term.Seed(sim.BrandMastercard, 6, 11900) // Mastercard row on the pilot receipt; count not on the card (illustrative)
 	term.Seed(sim.BrandVisa, 10, 25980)
 	term.Seed(sim.BrandRemaining, 2, 1240)
 	c := dial(zvt.Config{})
@@ -416,16 +435,16 @@ func TestEndOfDayReconciliationGolden(t *testing.T) {
 		n, amt int64
 	}{
 		{zvt.BrandGirocard, 20, 42630},
-		{zvt.BrandEurocard, 6, 11900},
+		{zvt.BrandMastercard, 6, 11900},
 		{zvt.BrandVisa, 10, 25980},
 		{zvt.BrandRemaining, 2, 1240},
 	}
-	if len(rep.Brands) != len(want) {
-		t.Fatalf("brands = %+v", rep.Brands)
+	if len(rep.Split.Brands) != len(want) {
+		t.Fatalf("brands = %+v", rep.Split.Brands)
 	}
 	var sum int64
 	for i, w := range want {
-		g := rep.Brands[i]
+		g := rep.Split.Brands[i]
 		if g.Brand != w.b || g.Count != w.n || g.Amount != w.amt {
 			t.Errorf("row %d = %+v, want %v %d x %d", i, g, w.b, w.n, w.amt)
 		}
@@ -434,12 +453,12 @@ func TestEndOfDayReconciliationGolden(t *testing.T) {
 	if sum != 81750 || rep.Verify() != nil {
 		t.Errorf("sum = %d verify = %v", sum, rep.Verify())
 	}
-	if rep.Brands[0].ReceiptFrom != 101 || rep.Brands[0].ReceiptTo != 120 {
-		t.Errorf("girocard receipt range = %d..%d, want 101..120", rep.Brands[0].ReceiptFrom, rep.Brands[0].ReceiptTo)
+	if rep.Split.ReceiptFrom != 101 || rep.Split.ReceiptTo != 138 {
+		t.Errorf("receipt range = %d..%d, want 101..138", rep.Split.ReceiptFrom, rep.Split.ReceiptTo)
 	}
 	// The batch is closed: a second report is an empty split, not an error.
 	rep2, err := c.EndOfDay(bg())
-	if err != nil || rep2.Total != 0 || len(rep2.Brands) != 0 || rep2.Verify() != nil {
+	if err != nil || rep2.Total != 0 || len(rep2.Split.Brands) != 0 || rep2.Verify() != nil {
 		t.Errorf("zero-turnover day: %+v %v", rep2, err)
 	}
 }
@@ -506,7 +525,7 @@ func TestResumeAcrossClients(t *testing.T) {
 		t.Fatalf("want pending unknown, got %v pending=%v", err, c1.Pending())
 	}
 	// a fresh client (the next host event) resumes the same socket.
-	c2 := zvt.Resume(conn, zvt.Config{Password: pw, Currency: 978})
+	c2 := zvt.Resume(conn, zvt.Config{Password: pw, Currency: 978}, nil)
 	res, err := c2.Await(bg())
 	if err != nil || !res.Approved {
 		t.Fatalf("resume: %v %+v", err, res)

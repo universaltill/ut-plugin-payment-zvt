@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"testing"
 	"time"
@@ -164,7 +165,7 @@ func TestCompletionAckWriteFailureKeepsTheDecision(t *testing.T) {
 	if err != nil || !r.Approved {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if err := c.Status(context.Background()); !errors.Is(err, ErrStaleConn) {
+	if _, _, err := c.Status(context.Background()); !errors.Is(err, ErrStaleConn) {
 		t.Errorf("next command on the dead link: %v, want ErrStaleConn", err)
 	}
 }
@@ -220,11 +221,46 @@ func TestAckThenEOFIsUnknown(t *testing.T) {
 	}
 }
 
-func TestStatusInfoWithoutCompletionStillDecides(t *testing.T) {
-	c, _, _ := newFake(b(ack), b(si00)) // 06 0F never arrives: waits T3 then answers
+// 04 0F is not the end: another one can follow, or a 06 1E. Without the end the
+// caller has to ask the terminal (Repeat Receipt).
+func TestStatusInfoWithoutCompletionIsUnknown(t *testing.T) {
+	c, _, _ := newFake(b(ack), b(si00))
 	r, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999})
-	if err != nil || !r.Approved || !r.NoCompletion {
+	if r != nil || !errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestLastStatusInfoCounts(t *testing.T) {
+	// result 55 decimal (wrong PIN), 100 s later approved
+	c, _, _ := newFake(b(ack), b("040F02 2737"), step{silence: 100 * time.Second}, b(si00), b(cmp))
+	if r, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999}); err != nil || !r.Approved {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestAbortAfterApprovalIsUnknown(t *testing.T) {
+	c, _, _ := newFake(b(ack), b(si00), b("061E0166"))
+	if r, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999}); r != nil || !errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	// after a refused card it is a plain refusal
+	c, _, _ = newFake(b(ack), b("040F02 2737"), b("061E0166"))
+	if r, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999}); err != nil || r.Approved || !r.Aborted {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+// The caller can store the result before the acknowledgement makes it final.
+func TestOnInfoRunsBeforeAndAfterTheAcknowledgement(t *testing.T) {
+	c, fc, _ := newFake(b(ack), b(si00), b(cmp))
+	var seen []string
+	c.cfg.OnInfo = func(si *StatusInfo, sent bool) { seen = append(seen, fmt.Sprint(sent, len(fc.writes))) }
+	if _, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999}); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(seen) != "[false 1 true 2]" {
+		t.Fatalf("%v", seen)
 	}
 }
 

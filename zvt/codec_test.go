@@ -47,7 +47,7 @@ func TestTLVLongLengthAndErrors(t *testing.T) {
 	if err != nil || len(got[0].Value) != 200 {
 		t.Fatalf("%v", err)
 	}
-	for _, bad := range []string{"1F", "1F1F", "1F1F05AA", "1F1F83000000", "1F1F8100"} {
+	for _, bad := range []string{"1F", "1F1F", "1F1F05AA", "1F1F83000000", "1F1F81", "1F80", "1F808080"} {
 		if _, err := ParseTLV(h(bad)); err == nil {
 			t.Errorf("ParseTLV(%s) accepted malformed input", bad)
 		}
@@ -84,8 +84,6 @@ func TestAuthorisationGolden(t *testing.T) {
 	}{
 		{"plain EUR 19.99", AuthOpts{Amount: 1999, Currency: 978}, "0601 0A 04000000001999 490978"},
 		{"no currency", AuthOpts{Amount: 1}, "0601 07 04000000000001"},
-		{"empty 1F1F on fresh install", AuthOpts{Amount: 1999, Currency: 978, ReceiptSync: ptr("")}, "0601 0F 04000000001999 490978 06031F1F00"},
-		{"1F1F mirrors last receipt", AuthOpts{Amount: 1999, Currency: 978, ReceiptSync: ptr("0123")}, "0601 13 04000000001999 490978 06071F1F04 30313233"},
 		{"partial approval flag", AuthOpts{Amount: 500, PartialApproval: true}, "0601 0D 04000000000500 06041F700101"},
 		{"tip: BMP 04 is payment+tip, tag 1F36 carries tip", AuthOpts{Amount: 1000, TipAmount: ptr(int64(100)), Currency: 978}, "0601 15 04000000001100 490978 06091F3606000000000100"},
 	}
@@ -192,18 +190,78 @@ func TestDecodeStatusInfoNeverKeepsPAN(t *testing.T) {
 	}
 }
 
-// Real terminals send BMPs this table does not know (for example 8B). Parsing
+// Real terminals send BMPs this table does not know (here FE). Parsing
 // stops there, but the bytes after it (which may hold the PAN) must not be kept.
 func TestUnknownBMPBeforePANDoesNotRetainPAN(t *testing.T) {
-	si, err := DecodeStatusInfo(h("27 00 8B F0F3 414243 22 F0F8 4111111111111111"))
+	si, err := DecodeStatusInfo(h("27 00 FE F0F3 414243 22 F0F8 4111111111111111"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !si.Unparsed || si.UnparsedTag != 0x8B || si.PANLast4 != "" {
+	if !si.Unparsed || si.UnparsedTag != 0xFE || si.PANLast4 != "" {
 		t.Errorf("%+v", si)
 	}
 	if strings.Contains(dump(si), "4111") || strings.Contains(dump(si), "65 17") {
 		t.Fatalf("PAN reachable: %s", dump(si))
+	}
+}
+
+// Data the money does not depend on never destroys the decision.
+func TestDecodeStatusInfoSurvivesBadSideData(t *testing.T) {
+	for name, bad := range map[string]string{"tlv": "06 03 1F3609", "time": "0C 9A9999", "split": "60 F0F0F2 0101"} {
+		si, err := DecodeStatusInfo(h("27 00 04 000000001999 0B 000042 87 0123 29 12345678 " + bad))
+		if err != nil || !si.HasResult || si.Amount != 1999 || si.Receipt != 123 {
+			t.Errorf("%s: %+v %v", name, si, err)
+		}
+	}
+}
+
+// Fields of chapter 13 that real terminals send in front of the ones we read.
+func TestDecodeStatusInfoReadsPastEveryListedField(t *testing.T) {
+	si, err := DecodeStatusInfo(h("27 00 17 0001 2A 313233343536373839303132333435 3B 4141414141414141 3C F0F0F2 4142 " +
+		"8B F0F5 5649534100 A0 00 BA 0000000001 88 000001 AA 261224 04 000000001999 0B 000000 87 0123 29 12345678 06 0A 1F2B 04 01234567 14 01 01"))
+	if err == nil && si.Unparsed {
+		t.Fatalf("stopped at %02X", si.UnparsedTag)
+	}
+	if err != nil || si.Amount != 1999 || si.Trace != 1234567 {
+		t.Fatalf("%+v %v", si, err)
+	}
+}
+
+func TestDecodeTerminalStatus(t *testing.T) {
+	for in, want := range map[string]int{"": -1, "00": 0, "F0": 0xF0, "F0F0F3 414243 9C": 0x9C, "F0F0F3 414243": -1, "F0F0F2 4142 00 06 00": 0} {
+		c, ok := decodeTerminalStatus(h(in))
+		if ok != (want >= 0) || (ok && int(c) != want) {
+			t.Errorf("%q: %02X %v", in, c, ok)
+		}
+	}
+}
+
+func TestReceiptLines(t *testing.T) {
+	var p printer
+	for _, l := range []string{"40 48 8E 4E 44 4C 45 52", "00 4B 61 72 74 65 20 34 31 31 31 20 31 31 31 31 20 31 31 31 31 20 31 31 31 31", "FF 02", "81 45 6E 64 65",
+		"00 4B 75 6E 64 65"} {
+		p.feedLine(h(l))
+	}
+	r := p.all()
+	if len(r) != 2 || r[0].Text() != "HÄNDLER\nKarte **** **** **** 1111\n\n\nEnde" || r[1].Text() != "Kunde" {
+		t.Fatalf("%q", r)
+	}
+	// 06 D3: container 06 with 1F07 type, 25 { 07 line, 07 line, 09 end }
+	var q printer
+	q.feedBlock(h("06 0F 1F07 01 02 25 09 07 02 4F 4B 07 00 09 01 81"))
+	if r := q.all(); len(r) != 1 || r[0].Type != 2 || len(r[0].Lines) != 2 || r[0].Lines[0] != "OK" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestMaskPANLeavesOtherNumbersAlone(t *testing.T) {
+	for in, want := range map[string]string{
+		"4111111111111111": "************1111", "T-ID 12345678 VU 4556677889": "T-ID 12345678 VU 4556677889",
+		"24.12.2026 12:34": "24.12.2026 12:34", "1234567890123456": "1234567890123456",
+	} {
+		if got := maskPAN(in); got != want {
+			t.Errorf("%q -> %q", in, got)
+		}
 	}
 }
 
@@ -225,6 +283,17 @@ func TestDecodeIntermediate(t *testing.T) {
 	st, _ = DecodeIntermediate(h("04 03"))
 	if st.Slug != "waiting_host" || st.T4Minutes != 3 {
 		t.Errorf("%+v", st)
+	}
+	for in, want := range map[string]IntermediateStatus{
+		"4A":                   {Code: 0x4A, Slug: "insert_card"},
+		"55":                   {Code: 0x55, Slug: "wrong_pin"},
+		"17 06 04 24 02 0700":  {Code: 0x17, Slug: "please_wait"}, // no minutes in front of the container
+		"17 06":                {Code: 0x17, Slug: "please_wait", T4Minutes: 6},
+		"17 15 06 04 24020700": {Code: 0x17, Slug: "please_wait", T4Minutes: 15}, // BCD
+	} {
+		if st, err := DecodeIntermediate(h(in)); err != nil || st != want {
+			t.Errorf("%s: %+v %v", in, st, err)
+		}
 	}
 	st, _ = DecodeIntermediate(h("7E"))
 	if st.Slug != "follow_terminal" {

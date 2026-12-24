@@ -43,6 +43,7 @@ type Decoder struct {
 	max     int
 	buf     []byte
 	skip    int
+	skipHdr [2]byte
 	skipped int
 }
 
@@ -61,7 +62,8 @@ func (d *Decoder) Pending() int { return len(d.buf) }
 // Skipped counts oversize frames dropped without being buffered.
 func (d *Decoder) Skipped() int { return d.skipped }
 
-// Feed consumes p and returns every complete frame. It never fails and
+// Feed consumes p and returns every complete frame; an oversize one comes
+// without its data. It never fails and
 // never buffers more than maxData plus a header.
 func (d *Decoder) Feed(p []byte) []APDU {
 	d.buf = append(d.buf, p...)
@@ -74,6 +76,8 @@ func (d *Decoder) Feed(p []byte) []APDU {
 			if d.skip > 0 {
 				break
 			}
+			// The PT waits for an answer to this message too: hand out its header.
+			out = append(out, APDU{d.skipHdr[0], d.skipHdr[1], nil})
 			continue
 		}
 		if len(d.buf) < 3 {
@@ -88,7 +92,7 @@ func (d *Decoder) Feed(p []byte) []APDU {
 		}
 		if n > d.max {
 			d.skipped++
-			d.skip = n
+			d.skip, d.skipHdr = n, [2]byte{d.buf[0], d.buf[1]}
 			d.buf = d.buf[hdr:]
 			continue
 		}
