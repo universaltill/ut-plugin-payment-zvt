@@ -8,6 +8,7 @@ import "encoding/json"
 const (
 	declineOutcomeUnknown      = "outcome_unknown" // core's name: may have been charged
 	declineRefundUnknown       = "refund_outcome_unknown"
+	declineRefundNotSent       = "refund_not_sent"
 	declineInvalidReader       = "invalid_reader"
 	declineNotConfigured       = "not_configured"
 	declineInvalidAmount       = "invalid_amount"
@@ -29,6 +30,7 @@ const (
 var slugKeys = map[string]string{
 	declineOutcomeUnknown:      "payment_zvt.pay.unknown_body",
 	declineRefundUnknown:       "payment_zvt.err.refund_unknown",
+	declineRefundNotSent:       "payment_zvt.err.refund_not_sent",
 	declineInvalidReader:       "payment_zvt.err.invalid_reader",
 	declineNotConfigured:       "payment_zvt.err.not_configured",
 	declineInvalidAmount:       "payment_zvt.err.invalid_amount",

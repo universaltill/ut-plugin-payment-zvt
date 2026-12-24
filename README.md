@@ -49,7 +49,7 @@ Amount rule (when `-outcome` is empty): `.13` declined, `.99` timeout, `.98` off
 
 ## Decline codes
 
-`outcome_unknown`, `refund_outcome_unknown`, `invalid_reader`, `not_configured`, `invalid_amount`, `invalid_password`,
+`outcome_unknown`, `refund_outcome_unknown`, `refund_not_sent`, `invalid_reader`, `not_configured`, `invalid_amount`, `invalid_password`,
 `currency_mismatch`, `currency_unsupported`, `unknown_original_payment`, `invalid_refund_amount`, `terminal_unreachable`, `no_reply`,
 `not_permitted`, `registration_failed`, `terminal_busy`, `cancelled_on_terminal`, `declined`. Each has an English cashier string in
 `locales/en.json`; terminal text never reaches the cashier. `docs/troubleshooting.md` says what to do for each.

@@ -72,6 +72,7 @@
   "payment_zvt.err.invalid_password": "The terminal password in Settings is not valid. Ask a manager to check it.",
   "payment_zvt.err.not_permitted": "The till is not allowed to connect to this terminal address. Ask a manager to check Settings.",
   "payment_zvt.err.registration_failed": "The terminal did not accept the till's login. Ask a manager to check the terminal password.",
+  "payment_zvt.err.refund_not_sent": "There was no time left to send this refund to the terminal. Nothing was refunded. Try again.",
   "payment_zvt.err.refund_unknown": "We could not confirm this refund. Check the terminal's receipt or display before trying again.",
   "payment_zvt.currency.opt.auto": "Automatic (shop currency)",
   "payment_zvt.currency.opt.aud": "Australian dollar (AUD)",

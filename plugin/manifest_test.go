@@ -141,7 +141,7 @@ func TestEveryDeclineSlugHasALocaleKey(t *testing.T) {
 // The slug table and the emitted constants agree: a constant added without a
 // locale mapping fails here.
 func TestSlugTableIsComplete(t *testing.T) {
-	emitted := []string{declineOutcomeUnknown, declineRefundUnknown, declineInvalidReader, declineNotConfigured, declineInvalidAmount,
+	emitted := []string{declineOutcomeUnknown, declineRefundUnknown, declineRefundNotSent, declineInvalidReader, declineNotConfigured, declineInvalidAmount,
 		declineInvalidPassword, declineCurrencyMismatch, declineCurrencyUnsupported, declineUnknownOriginal, declineInvalidRefund,
 		declineUnreachable, declineNoReply, declineNotPermitted, declineRegistration, declineTerminalBusy, declineCancelled, declineGeneric}
 	if len(emitted) != len(slugKeys) {

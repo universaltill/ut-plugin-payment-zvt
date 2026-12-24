@@ -5,6 +5,7 @@
 | `outcome_unknown` ("Payment not confirmed") | The terminal accepted the payment but the till never saw the result. It may have been charged. | Look at the terminal's display and receipt. "Check again" with the same sale resumes and reads the result. If the terminal charged and the sale is abandoned, reverse on the terminal itself. Never take a second card payment first. |
 | `refund_outcome_unknown` | A refund was sent and its result was not seen. It is never sent twice. | Check the terminal's receipt; refund on the terminal if needed. |
 | `terminal_unreachable` | Could not connect. Nothing was charged. | Terminal on and on the network? Address and port in Settings? Same subnet? |
+| `refund_not_sent` | The time for this refund ran out before it was sent. Nothing was refunded. | Refund again. |
 | `no_reply` | Connected, but no acknowledgement within the reply wait. Nothing was charged. | Raise "Terminal reply wait" only on a slow network; check the terminal is in ECR mode. |
 | `invalid_reader` | The saved address is not a private IP address, or the port is bad, or terminal 2 repeats terminal 1. | Fix Settings. No connection was made. |
 | `not_configured` | No terminal address saved. | Add one in Settings. |

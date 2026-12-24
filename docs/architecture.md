@@ -39,7 +39,7 @@ Both need a usable `zvt1` reference in `original_payments`; without one: `unknow
 Reversal (`06 30`) addresses a receipt number, so it only runs for a payment of today and only on the terminal whose id is in the reference
 (the reader id from core is cross-checked with the id learned from earlier approvals). Refund (`06 31`) has no link to an original payment,
 so it is sent to the terminal that took the payment and the amount is checked against the leg. A terminal id remembered from an approval is trusted only while the terminal address is unchanged. A record is written before sending; a retry
-after a lost reply declines `refund_outcome_unknown` and is never sent twice. Per-leg `refund_amount` from core is honoured; several legs
+after a lost reply, or no acknowledgement at all, declines `refund_outcome_unknown` and is never sent twice. Per-leg `refund_amount` from core is honoured; several legs
 without an allocation are refused. If an earlier leg paid out and a later one fails, the answer is `refund_outcome_unknown`, not a decline.
 
 ## Storage (fixed keys, never one per sale)

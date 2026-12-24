@@ -186,7 +186,7 @@ func (h Host) refund(ev event) Result {
 		if ctx.Err() != nil {
 			// No time left in this event: the leg is not started (and not
 			// recorded), so a retry of the same event sends it.
-			code := declineNoReply
+			code := declineRefundNotSent
 			if anyDone {
 				code = declineRefundUnknown
 			}
@@ -231,7 +231,9 @@ func (h Host) sendLeg(ctx context.Context, t terminal, l planLeg, reversal bool,
 	case errors.Is(err, zvt.ErrOutcomeUnknown):
 		return declineRefundUnknown
 	case errors.Is(err, zvt.ErrNoAck):
-		return declineNoReply
+		// The command was written. Silence is no proof that the terminal did not
+		// take it, and a repeat would refund twice: never "not sent".
+		return declineRefundUnknown
 	default:
 		var neg *zvt.NegativeError
 		if errors.As(err, &neg) {
