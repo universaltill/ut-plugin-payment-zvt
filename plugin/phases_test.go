@@ -87,3 +87,29 @@ func TestHalfAMessageIsNotReadOn(t *testing.T) {
 		t.Fatalf("%d sockets kept\n%s", n, r.logText())
 	}
 }
+
+// Once a refund is open, no refusal of a repeat may say "not refunded": the
+// till would let the cashier pay the customer a second time.
+func TestARefusedRepeatDoesNotCloseAnOpenRefund(t *testing.T) {
+	r := newRig(t, sim.Config{Outcome: sim.Approved, RefundOutcome: sim.LostStatus})
+	l := leg(sold(t, r, "s1", 5000), 5000, nil)
+	wantDecline(t, r.refundCall("r1", 500, false, l), "outcome_unknown")
+	r.settings["password"] = "12"
+	wantDecline(t, r.refundCall("r1", 500, false, l), "outcome_unknown")
+	r.settings["password"] = "987654"
+	r.settings["currency"] = "gbp"
+	wantDecline(t, r.refundCall("r1", 500, false, l), "outcome_unknown")
+}
+
+// 0.1.x left refunds in "sending" without anything to check them with.
+func TestAnOpenRefundOfTheOldVersionIsNotSentAgain(t *testing.T) {
+	r := newRig(t, sim.Config{Outcome: sim.Approved})
+	ref := sold(t, r, "s1", 5000)
+	if err := r.host.put(oldRefundsKey, []refundRec{{ID: "r1", Legs: []legRec{{Ref: ref, Amount: 500, State: legSending}}}}); err != nil {
+		t.Fatal(err)
+	}
+	wantDecline(t, r.refundCall("r1", 500, false, leg(ref, 5000, nil)), "outcome_unknown")
+	if n := len(r.terms[0].Refunds()); n != 0 {
+		t.Fatalf("%d refunds sent", n)
+	}
+}
