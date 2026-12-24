@@ -36,7 +36,7 @@ answer shows amount, receipt, trace and time of the terminal's last payment, whi
 
 ## Merging publishes
 
-A merge to `main` with a new manifest version tags it and sends it to the marketplace. Merge PR 4 first. The version needs till 0.45.0.
+A merge to `main` with a new manifest version tags it, sends it to the marketplace and, with the repo variable `AUTO_APPROVE` at `true` (seen 2026-12-24), approves it there: shops can get it at once. Merge PR 4 first. The version needs till 0.45.0.
 
 ## Tests
 
