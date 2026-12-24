@@ -16,9 +16,13 @@ The till sends the amount to a card terminal on the shop network and the custome
 - `payment.zvt.requested`: no-op (the till already holds the reference).
 - A payment or refund without a clear end is `outcome_unknown`: never a decline, never an approval. The same request is never sent twice; a repeat reads on, or asks the terminal for its last transaction.
 
-Built, but nothing calls it yet: the terminal's end-of-day with totals by card (`payment.zvt.eod`, not in the manifest). By default a payment or refund whose end was lost stays "not confirmed"; the terminal is not asked (setting
-`settle_by_last_transaction`, off until the real-terminal test). Needs till v0.45.1 or later. Not in this version: terminal search,
+Built, but nothing calls it yet: the terminal's end-of-day with totals by card (`payment.zvt.eod`, not in the manifest). A payment or refund whose end was lost stays "not confirmed" until a manager checks the terminal; the plugin does not
+ask the terminal (no setting can switch that on until the real-terminal test is done). Needs till v0.45.1 or later. Not in this version: terminal search,
 partial approval, pre-authorisation. See `docs/architecture.md` for the host work these need.
+
+`payment.zvt.readers` with op `release` frees a terminal whose reservation was left behind. The till must offer it to a manager
+only. It is refused (`busy`, `terminal_busy`) while a running payment still renews the reservation: freeing that would let the next sale close
+the running payment's socket.
 
 ## Permissions and what each exposes
 
@@ -45,6 +49,7 @@ go run ./cmd/zvt-sim serve -v &                      # terminal simulator on 127
 go run ./cmd/zvt-sim client authorise -amount 2000   # approved
 go run ./cmd/zvt-sim client authorise -amount 1013   # declined (amount ending .13)
 go run ./cmd/zvt-sim client eod                      # per-brand end-of-day report
+go run ./cmd/zvt-sim script -mode no-ack -hold 10s    # never acknowledge the approval (real-terminal test 1)
 ```
 
 Amount rule (when `-outcome` is empty): `.13` declined, `.99` timeout, `.98` offline, `.97` abort, `.96` lost-status,

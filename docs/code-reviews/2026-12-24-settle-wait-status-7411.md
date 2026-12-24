@@ -72,3 +72,29 @@ principal engineer accepts).
 - A reservation renewed every 3 s writes to storage about 20 times a minute while a customer pays.
 - A call that lost the reservation answers `outcome_unknown` although it sent nothing, and may leave its record on file; that sale stays "not confirmed" until a manager decides. It needs two calls on one till within milliseconds.
 - 15 deliberate faults on the new code and on the three mutants the review saw survive: all caught. Two of my own first tests were too weak (masked by the 8 s wait, or a key that never filled) and one fix was incomplete (a call that lost the reservation still dropped the record when the winner had already finished); all three were found this way and fixed.
+
+## Independent review, round 2 (Fable, 2026-12-24, at 60caf31) and what changed
+
+Failing tests first (`plugin/review1224r2_test.go`, `cmd/zvt-sim/script_test.go`); the reviewer's attacks are kept as tests.
+
+| Finding | Fix |
+|---|---|
+| H2: `beat` and `progress` wrote the lease without checking it was still theirs. Two calls of one request id that reserved in the same instant, with a login longer than 3 s, each renewed their own lease and each passed the re-check: two `06 01`, 2000 booked for 1000 (reproduced in about one run in three). | A renewal and a progress update read the lease first and write only while its token is theirs; once a call saw another token it never writes again. The test runs the reviewer's interleaving eight times (red before: `one request id, 2 payment commands: 2 sales, 2000 booked`), plus a direct test of the rule. Left: the microseconds between one renewal's read and its write (no compare-and-set in storage). |
+| M5: the 8 s wait is not backed by the spec (T3 "default 5 seconds ... should be adjustable", PA00P016 5.2.5; 2.2.8 has no upper bound). With the setting on, a terminal that waited longer reversed after the till said approved. | `settle_by_last_transaction` is gone from `manifest.json` and the locale; no setting reaches it. `settle` stays in the code for real-terminal test 1, reachable only from tests (`Host.SettleByLast`). A value that still arrives as a setting changes nothing (tested). |
+| M6: `release` during a payment let the next sale close the running payment's socket: that one became unknown, the new one approved. | `release` refuses while the reservation is alive and the row says `busy`, `terminal_busy`. README and settings: the till must offer it to a manager only. |
+| M7: a clock set back more than 5 s ended a live call's reservation. | Below 5 s behind the last renewal, wall time decides as before. Further back, the lease holds until later calls have seen the same renewal count (`seq`) for 20 s, and the holder renews at once when its clock went back. A read timeout whose elapsed time came out below zero (an injected clock set back) counted as a broken link and made the running payment unknown; it now counts as a timeout. |
+| Low: a record older than 25 h that was not final could be dropped. | Only approved records older than 25 h make room. Pending and unknown ones stay until decided, and `status` answers `pending`. |
+| Real-terminal plan | Merged with the reviewer's 14 tests; every row has a fail rule. `zvt-sim script` adds the scripted ECR: no `80 00` for `04 0F`, close after `04 0F` acknowledged, send `06 01` and read nothing, close at a set time, a second `06 01` from a second connection. |
+
+**Merge order.** PR 4's head still had the old `release.yml` (approve on `AUTO_APPROVE` alone). This branch is merged into PR 4's branch, so
+main gets 0.2.0 and the `ZVT_AUTO_APPROVE` gate in one publish.
+
+**New risks.**
+- No step closes an unknown payment record in the plugin (no till caller). They are kept; each of the 16 keys per terminal holds a few hundred
+  records, after which new sales on that key are refused with `storage_error` and nothing is sent.
+- A reservation left behind under a clock set back now holds until a second call has seen it unchanged for 20 s; a manager's `release` cannot
+  shorten that. The terminal is free again after about 20 s plus the time to the next call.
+- `release` frees only reservations nobody renews, which end by themselves after 20 s; it is now mostly a no-op kept for the till's future button.
+- `zvt-sim script` prints raw frames, which on a real terminal carry the card number (BMP 22): test cards only, masked before writing down.
+- 12 deliberate faults on the round-2 code: all caught. Three survived the first run (a lost call that kept renewing, the renewal count
+  ignored, a holder that did not renew after its clock went back); tests were added for each.

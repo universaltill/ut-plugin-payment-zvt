@@ -10,7 +10,7 @@
 | `cancelled` | Cancelled on the till and confirmed by the terminal. Nothing was charged. | |
 | `payment_failed` | The terminal or its connection failed, not the card. | Look at the terminal's display. |
 | `printer_not_ready` | The terminal has no paper. Nothing was sent. | New paper roll. |
-| `storage_error`, `refund_storage_error` | The till could not keep the record, so nothing was sent. Also after 40 payments of one day that nobody cleared up. | Free disk space; close the open payments. |
+| `storage_error`, `refund_storage_error` | The till could not keep the record, so nothing was sent. Also when one of the record keys is full of payments of the last day, or of unclear ones (those are kept until decided). | Free disk space. If it repeats, report it: there is no step yet to close unclear payments in the plugin. |
 | `no_time_left` | The connection took the whole time of the call. Nothing was sent. | Try again; check the network. |
 | `terminal_unreachable` | Could not connect. Nothing was charged. | Terminal on and on the network? Address and port in Settings? Same subnet? |
 | `refund_not_sent` | The refund was not sent: no time left, or no paper in the terminal. No money was sent back. | Refund again. |
