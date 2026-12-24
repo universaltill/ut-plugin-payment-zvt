@@ -29,7 +29,7 @@ func TestOldPendingAttemptIsNotResumedOnARecycledHandle(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.Approved, TerminalID: "11111111"})
 	r.addTerminal(2, sim.Config{Outcome: sim.Timeout, TerminalID: "22222222"})
 	// attempt A, long ago, on terminal 1, handle 0 (a number the host has since reused)
-	r.host.putAttempt(attempt{ID: "A", Slot: 1, Handle: 0, State: statePending, Amount: 1000, At: 1})
+	_ = r.host.putAttempt(attempt{ID: "A", Slot: 1, Handle: 0, State: statePending, Amount: 1000, At: 1})
 	// sale B on terminal 2 is now pending on the live handle 0
 	wantDecline(t, r.call("payment.zvt.authorize", "B", map[string]any{"amount": 1000, "currency": "eur", "reader_id": "terminal2"}), declineOutcomeUnknown)
 	if r.tcp.open() != 1 {
@@ -65,7 +65,7 @@ func indexOf(s, sub string) int {
 }
 
 // Review finding 3: a multi-leg refund that is part done is never a plain decline.
-func TestPartDoneMultiLegRefundIsUnknown(t *testing.T) {
+func TestPartDoneMultiLegRefundIsPartial(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.Approved, TerminalID: "11111111"})
 	r.addTerminal(2, sim.Config{Outcome: sim.Approved, TerminalID: "22222222", Password: "111111"}) // refuses our password
 	a := r.authorize("s1", 1000)
@@ -75,7 +75,7 @@ func TestPartDoneMultiLegRefundIsUnknown(t *testing.T) {
 	x := r.refundCall("x", 1200, false,
 		leg(a.str("transaction_ref"), 1000, map[string]any{"refund_amount": 700, "reader_id": "terminal1"}),
 		leg(b.str("transaction_ref"), 1000, map[string]any{"refund_amount": 500, "reader_id": "terminal2"}))
-	wantDecline(t, x, declineRefundUnknown)
+	wantDecline(t, x, declineRefundPartial)
 	if got := r.terms[0].Refunds(); len(got) != 1 || got[0] != 700 {
 		t.Fatalf("leg 1 refunds: %v", got)
 	}
@@ -122,14 +122,15 @@ func TestReplayIgnoresLaterSettingChanges(t *testing.T) {
 	wantDecline(t, r2.authorize("p1", 1000), declineOutcomeUnknown)
 }
 
-// Review finding 8: an empty event id never shares a refund record.
-func TestEmptyEventIDRefundsAreNotMerged(t *testing.T) {
+// Review finding 8: an empty event id never shares a record. Without a record a
+// repeat would pay again, so nothing is sent.
+func TestEmptyEventIDSendsNothing(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.Approved})
 	ref := sold(t, r, "s1", 2000)
-	wantApproved(t, r.refundCall("", 100, false, leg(ref, 2000, nil)))
-	wantApproved(t, r.refundCall("", 100, false, leg(ref, 2000, nil)))
-	if got := r.terms[0].Refunds(); len(got) != 2 {
-		t.Fatalf("refunds %v", got)
+	wantDecline(t, r.refundCall("", 100, false, leg(ref, 2000, nil)), declineRefundNotSent)
+	wantDecline(t, r.authorize("", 100), declineStorage)
+	if len(r.terms[0].Refunds()) != 0 || r.terms[0].AuthRequests() != 1 {
+		t.Fatal("sent without an id")
 	}
 }
 
@@ -169,7 +170,7 @@ func TestRefundLegsShareOneEventDeadline(t *testing.T) {
 		leg(r1, 1000, map[string]any{"refund_amount": 700}),
 		leg(r2, 1000, map[string]any{"refund_amount": 500}),
 	}
-	wantDecline(t, r.refundCall("x", 1200, false, legs...), declineRefundUnknown)
+	wantDecline(t, r.refundCall("x", 1200, false, legs...), declineRefundPartial)
 	if got := r.terms[0].Refunds(); len(got) != 1 || got[0] != 700 {
 		t.Fatalf("refunds after the deadline: %v, want only leg 1", got)
 	}

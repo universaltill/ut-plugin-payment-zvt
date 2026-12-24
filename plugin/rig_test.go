@@ -20,19 +20,32 @@ const testPAN = "4111111111111111" // the simulator's published scheme test numb
 type memKV struct {
 	mu sync.Mutex
 	m  map[string][]byte
+	// lose: "error" = every write is refused, "silent" = it answers ok and keeps
+	// nothing. unreadable: the host fails every read.
+	lose       string
+	unreadable bool
 }
 
 func newKV() *memKV { return &memKV{m: map[string][]byte{}} }
 
-func (k *memKV) Get(key string) string {
+func (k *memKV) Get(key string) (string, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return string(k.m[key])
+	if k.unreadable {
+		return "", &HostError{"storage_get", CodeInternal}
+	}
+	return string(k.m[key]), nil
 }
 
 func (k *memKV) Put(key string, v []byte) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	switch k.lose {
+	case "error":
+		return &HostError{"storage_set", CodeInternal}
+	case "silent":
+		return nil
+	}
 	if len(key) > 128 || len(v) > 64<<10 {
 		return &HostError{"storage_set", CodeInvalid}
 	}
@@ -225,6 +238,14 @@ func (r *rig) addTerminal(slot int, cfg sim.Config) *sim.Terminal {
 	r.terms[slot-1] = term
 	r.setHostFor(slot, ln)
 	return term
+}
+
+func (r *rig) attempts(slot int) []attempt {
+	l, err := r.host.loadAttempts(slot)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return l.List
 }
 
 type answer struct {

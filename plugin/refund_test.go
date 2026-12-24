@@ -113,9 +113,9 @@ func TestRefundLostReplyIsNeverSentTwice(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.Approved})
 	ref := sold(t, r, "s1", 2000)
 	// a record in "sending" is what a cut or a lost reply leaves behind
-	r.host.putRefund(refundRec{ID: "r1", Legs: []legRec{{Ref: ref, Amount: 800, State: "sending"}}})
+	_ = r.host.putRefund(refundRec{ID: "r1", Legs: []legRec{{Ref: ref, Amount: 800, State: "sending"}}})
 	a := r.refundCall("r1", 800, false, leg(ref, 2000, nil))
-	wantDecline(t, a, declineRefundUnknown)
+	wantDecline(t, a, declineOutcomeUnknown)
 	if len(r.terms[0].Refunds()) != 0 {
 		t.Fatal("refund sent again after an unresolved send")
 	}
@@ -127,8 +127,8 @@ func TestRefundTerminalAbortIsDeclinedAndRetryable(t *testing.T) {
 	// reversing a receipt the terminal does not know answers 06 1E
 	other := strings.Replace(ref, ":"+ref[len(ref)-4:], ":0042", 1)
 	a := r.refundCall("rev", 2000, true, leg(other, 2000, nil))
-	wantDecline(t, a, declineGeneric)
-	if rec, ok := r.host.findRefund("rev"); ok && len(rec.Legs) != 0 {
+	wantDecline(t, a, declineRefundDenied)
+	if rec, ok, _ := r.host.findRefund("rev"); ok && len(rec.Legs) != 0 {
 		t.Fatalf("a refused reversal stayed 'sending': %+v", rec)
 	}
 }
@@ -196,8 +196,8 @@ func TestRefundWithoutAcknowledgementIsNeverSentAgain(t *testing.T) {
 	silent := silentAfterRefund{TCP: r.host.TCP, muted: map[int32]bool{}, sent: new(int)}
 	r.host.TCP = silent
 	l := leg(ref, 1500, map[string]any{"reader_id": "terminal1"})
-	wantDecline(t, r.refundCall("x", 1500, false, l), declineRefundUnknown)
-	wantDecline(t, r.refundCall("x", 1500, false, l), declineRefundUnknown)
+	wantDecline(t, r.refundCall("x", 1500, false, l), declineOutcomeUnknown)
+	wantDecline(t, r.refundCall("x", 1500, false, l), declineOutcomeUnknown)
 	if *silent.sent != 1 {
 		t.Fatalf("the refund was sent %d times, want once", *silent.sent)
 	}

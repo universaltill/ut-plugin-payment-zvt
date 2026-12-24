@@ -1,0 +1,308 @@
+package plugin
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/universaltill/ut-plugin-payment-zvt/zvt"
+)
+
+type zvtInfo = zvt.StatusInfo
+
+type endKind int
+
+const (
+	endUnknown endKind = iota // the zero value: never by accident "refused" or "paid"
+	endPaid                   // the terminal confirmed it
+	endRefused                // the terminal had the command and says no money moved
+	endNotSent                // the command never left
+)
+
+// ending is what is known about one money command.
+type ending struct {
+	kind     endKind
+	code     string // decline slug of endRefused and endNotSent
+	info     *zvtInfo
+	receipts []zvt.Receipt
+	last     *zvtInfo // the terminal's last transaction when that did not settle it
+}
+
+// job is one money command on one terminal, on file before it is sent.
+type job struct {
+	op      *attempt
+	t       terminal
+	owner   string       // owner name of its socket
+	save    func() error // writes op and reads it back
+	lease   *lease
+	end     time.Time // the host stops this event then
+	abortAt time.Time // ask the terminal to stop then; zero = never
+
+	asked     string // why 06 B0 was sent: "cancel" or "time"
+	askedAt   time.Time
+	checkedAt time.Time
+}
+
+const (
+	cancelPoll  = time.Second      // how often a running payment looks for a cancel
+	abortRepeat = 10 * time.Second // a terminal may refuse 06 B0 in one step and take it in the next
+	abortGrace  = 12 * time.Second // time left for the terminal to confirm the stop
+)
+
+// clientConfig wires the job into the client's read loop.
+func (h Host) clientConfig(j *job, cfg zvt.Config) zvt.Config {
+	cfg.OnInfo = func(si *zvtInfo, sent bool) {
+		j.op.Seen = seenOf(si, sent)
+		if err := j.save(); err != nil {
+			h.logf("zvt: could not save the terminal's answer: %v", err)
+		}
+	}
+	cfg.OnStatus = func(st zvt.IntermediateStatus) {
+		if j.lease != nil {
+			phase := phaseOnMachine
+			if j.asked != "" {
+				phase = phaseCancelling
+			}
+			h.progress(j.op.Slot, j.lease, phase, st.Slug)
+		}
+	}
+	cfg.OnTick = func(c *zvt.Client) {
+		if !c.Accepted() {
+			return
+		}
+		if j.lease != nil && j.lease.Phase == phaseNotOnMachine {
+			h.progress(j.op.Slot, j.lease, phaseOnMachine, j.lease.Text)
+		}
+		now := h.now()
+		switch {
+		case !j.abortAt.IsZero() && !now.Before(j.abortAt):
+			j.abortAt = time.Time{} // once
+			if j.asked == "" {
+				j.asked = "time"
+			}
+		case now.Sub(j.checkedAt) < cancelPoll || (j.asked == "cancel" && now.Sub(j.askedAt) < abortRepeat):
+			return
+		default:
+			j.checkedAt = now
+			if !h.cancelWanted(j.op.Slot, j.op.ID) {
+				return
+			}
+			j.asked = "cancel"
+		}
+		j.askedAt = now
+		h.logf("zvt: asking %s to stop (%s)", j.t.ReaderID(), j.asked)
+		if j.lease != nil {
+			h.progress(j.op.Slot, j.lease, phaseCancelling, j.lease.Text)
+		}
+		if err := c.Abort(); err != nil {
+			h.logf("zvt: the stop request was not sent: %v", err)
+		}
+	}
+	return cfg
+}
+
+// start connects, puts the command on file and sends it.
+func (h Host) start(ctx context.Context, j *job, cfg zvt.Config, send func(*zvt.Client) (*zvt.Result, error)) ending {
+	handle, c, printing, dc := h.connect(ctx, j.t, h.clientConfig(j, cfg), j.owner, j.end)
+	if dc != "" {
+		return ending{kind: endNotSent, code: dc}
+	}
+	stop := func(code string) ending {
+		h.closeHandle(handle)
+		return ending{kind: endNotSent, code: code}
+	}
+	if h.cancelWanted(j.op.Slot, j.op.ID) {
+		return stop(declineCancelledByTill)
+	}
+	if ctx.Err() != nil {
+		return stop(declineNoTime)
+	}
+	j.op.Addr, j.op.Handle, j.op.State, j.op.At, j.op.Print = j.t.Addr(), handle, statePending, h.unixNow(), printing
+	if err := j.save(); err != nil {
+		h.logf("zvt: not sent, the record was not kept: %v", err)
+		return stop(declineStorage)
+	}
+	res, err := send(c)
+	return h.finish(ctx, j, cfg, handle, c, res, err)
+}
+
+// goOn continues a command that is on file: it reads the socket it was left on,
+// or asks the terminal for its last transaction. It never sends the command
+// again, and nothing the terminal or the settings refuse here counts as an
+// answer about the money.
+func (h Host) goOn(ctx context.Context, j *job, cfg zvt.Config) ending {
+	if j.op.State == statePending && h.owns(j.op.Handle, j.owner) {
+		if j.t.Addr() == j.op.Addr {
+			h.logf("zvt: going on with the open transaction on %s", j.t.ReaderID())
+			_ = h.own(j.op.Handle, j.owner, j.end)
+			c := zvt.Resume(handleConn{h, j.op.Handle}, h.clientConfig(j, cfg), j.op.Seen.info())
+			res, err := c.Await(ctx)
+			return h.finish(ctx, j, cfg, j.op.Handle, c, res, err)
+		}
+		h.closeHandle(j.op.Handle)
+	}
+	if j.op.State != stateUnknown {
+		j.op.State, j.op.Handle = stateUnknown, 0
+		if err := j.save(); err != nil {
+			h.logf("zvt: could not update the record: %v", err)
+		}
+	}
+	return h.settle(ctx, j, cfg)
+}
+
+// finish turns the client's answer into an ending and settles the socket.
+func (h Host) finish(ctx context.Context, j *job, cfg zvt.Config, handle int32, c *zvt.Client, res *zvt.Result, err error) ending {
+	if errors.Is(err, zvt.ErrOutcomeUnknown) {
+		h.logf("zvt: no clear answer from %s: %v", j.t.ReaderID(), err)
+		if c.Pending() && c.Clean() {
+			// Still running on the terminal: keep the socket for the next event.
+			j.op.State, j.op.Handle, j.op.At = statePending, handle, h.unixNow()
+			if h.own(handle, j.owner, h.now().Add(parkWindow)) == nil && j.save() == nil {
+				return ending{}
+			}
+		}
+		h.closeHandle(handle)
+		j.op.State, j.op.Handle = stateUnknown, 0
+		if err := j.save(); err != nil {
+			h.logf("zvt: could not update the record: %v", err)
+		}
+		if ctx.Err() == nil && j.op.provable() {
+			return h.settle(ctx, j, cfg)
+		}
+		return ending{}
+	}
+	h.closeHandle(handle)
+	var neg *zvt.NegativeError
+	switch {
+	case errors.As(err, &neg):
+		return ending{kind: endRefused, code: refusedCommand(neg.Code)}
+	case err != nil:
+		h.logf("zvt: nothing was sent to %s: %v", j.t.ReaderID(), err)
+		return ending{kind: endNotSent, code: declineUnreachable}
+	case res.Aborted:
+		return ending{kind: endRefused, code: j.stopped(res.AbortCode), receipts: res.Receipts}
+	case !res.Approved:
+		return ending{kind: endRefused, code: refusedPayment(res.Info.ResultCode), receipts: res.Receipts}
+	}
+	return ending{kind: endPaid, info: res.Info, receipts: res.Receipts}
+}
+
+// stopped names a 06 1E. "cancelled" and "reader_timeout" are only said when we
+// asked for the stop and the terminal confirmed it.
+func (j *job) stopped(code byte) string {
+	if code != 0x6C { // 6C: abort via timeout or abort key
+		return refusedPayment(code)
+	}
+	switch j.asked {
+	case "cancel":
+		return declineCancelledByTill
+	case "time":
+		return declineTimeout
+	}
+	return declineCancelled
+}
+
+// refusedPayment maps a chapter 10 code. The code itself goes to the log only.
+func refusedPayment(code byte) string {
+	switch code {
+	case 0x6C:
+		return declineCancelled
+	case 0x66, 0x6B, 0x72, 0x7D, 0x83, 0x85, 0x89, 0x9A, 0x9B, 0x9C, 0xA0, 0xA1, 0xA3, 0xB1, 0xB2, 0xCC, 0xFF:
+		return declineFailed // the terminal or its connection, not the card
+	}
+	return declineGeneric
+}
+
+// refusedCommand maps the 84 xx that answers the command itself.
+func refusedCommand(code byte) string {
+	switch code {
+	case 0xCC:
+		return declinePrinter
+	case 0x6B:
+		return declineRegistration
+	}
+	return declineTerminalBusy
+}
+
+// provable: the terminal's last transaction could show what became of this one.
+func (a *attempt) provable() bool {
+	return a.Orig > 0 || (a.Seen != nil && a.Seen.Code == 0 && a.Seen.HasRcpt && a.Seen.Trace > 0)
+}
+
+// settle asks the terminal for its last transaction (06 20, 2.21) and compares.
+func (h Host) settle(ctx context.Context, j *job, cfg zvt.Config) ending {
+	if j.op.Addr == "" || j.op.Addr != j.t.Addr() || h.checkTerminal(j.t) != "" {
+		h.logf("zvt: the address of %s changed; the open transaction cannot be checked", j.t.ReaderID())
+		return ending{}
+	}
+	if ctx.Err() != nil {
+		return ending{}
+	}
+	cfg.OnInfo, cfg.OnStatus, cfg.OnTick = nil, nil, nil
+	handle, c, _, dc := h.connect(ctx, j.t, cfg, "ask:"+j.op.ID, j.end)
+	if dc != "" {
+		return ending{}
+	}
+	defer h.closeHandle(handle)
+	last, err := c.LastTransaction(ctx)
+	if err != nil {
+		h.logf("zvt: %s did not repeat its last transaction: %v", j.t.ReaderID(), err)
+		return ending{}
+	}
+	e := judge(*j.op, last)
+	if e.kind == endUnknown && last != nil {
+		h.logf("zvt: the open transaction (%d) cannot be told from the last one on %s: receipt %d, trace %d, amount %d, result %02X, time %s",
+			j.op.Amount, j.t.ReaderID(), last.Receipt, last.Trace, last.Amount, last.ResultCode, last.Time)
+	}
+	return e
+}
+
+// judge decides from the terminal's last transaction, and only when that is
+// certainly ours or certainly the reversal of ours. ZVT carries no reference of
+// the till, so an equal amount proves nothing: it can be another till's payment,
+// one typed in on the terminal, or ours that the terminal is about to take back
+// because it got no acknowledgement (2.2.8).
+func judge(a attempt, last *zvtInfo) ending {
+	if last == nil || !last.HasResult || last.ResultCode != 0 {
+		return ending{last: last}
+	}
+	sameTerm := func(id string) bool { return id != "" && last.TerminalID == id }
+	if a.Orig > 0 { // a reversal names the trace it reversed (BMP 37)
+		if sameTerm(a.OrigID) && last.OrigTrace == a.Orig && last.Amount == a.Amount {
+			return ending{kind: endPaid, info: last}
+		}
+		return ending{last: last}
+	}
+	s := a.Seen
+	if !a.provable() || !sameTerm(s.TermID) || last.Amount != s.Amount {
+		return ending{last: last}
+	}
+	if last.OrigTrace == s.Trace {
+		return ending{kind: endRefused, code: declineFailed} // the terminal took it back
+	}
+	// Acknowledged, so final (2.2.8, 2.2.9). With print lines the payment is only
+	// final after the last line, and whether that arrived is not known.
+	if s.Acked && !a.Print && last.OrigTrace == 0 && last.HasReceipt && last.Receipt == s.Receipt && last.Trace == s.Trace {
+		return ending{kind: endPaid, info: s.info()}
+	}
+	return ending{last: last}
+}
+
+// saleCard checks an approval against the asked amount and builds its
+// reference. A tip the customer added on the terminal is inside the terminal's
+// amount (1F36) and is told apart.
+func (h Host) saleCard(si *zvtInfo, amount int64) (approvedCard, error) {
+	tip := int64(0)
+	if si.HasTip {
+		tip = si.Tip
+	}
+	if si.Amount-tip != amount {
+		return approvedCard{}, fmt.Errorf("the terminal approved %d (tip %d), asked for %d", si.Amount, tip, amount)
+	}
+	ref, err := zvt.BuildTransactionRef(si, h.now())
+	if err != nil {
+		return approvedCard{}, errors.New("the approval has no receipt number or terminal id")
+	}
+	return approvedCard{Ref: ref, Last4: si.PANLast4, TerminalID: si.TerminalID, Trace: si.Trace, Tip: tip}, nil
+}

@@ -25,6 +25,10 @@ type payload struct {
 	Op                 string        `json:"op"`
 	Readers            []string      `json:"readers"`
 	OriginalPayments   []origPayment `json:"original_payments"`
+	WaitSeconds        int64         `json:"authorize_wait_seconds"` // core's bounded value, >= 0.45.1
+	Kind               string        `json:"kind"`                   // .status: authorize | capture | release
+	CloseID            string        `json:"close_id"`               // .eod
+	EodWaitSeconds     int64         `json:"eod_wait_seconds"`       // .eod
 }
 
 type event struct {
@@ -41,7 +45,7 @@ func parseEvent(raw []byte) event {
 }
 
 // Handle runs one hook. The event type picks it: .authorize, .refund
-// (including reversal:true), .readers; .requested is a no-op (core already
+// (including reversal:true), .status, .cancel, .eod, .readers; .requested is a no-op (core already
 // holds the transaction_ref, nothing is settled by the plugin).
 func Handle(h Host, raw []byte) Result {
 	ev := parseEvent(raw)
@@ -50,6 +54,12 @@ func Handle(h Host, raw []byte) Result {
 		return Result{Exit: exitOK}
 	case strings.HasSuffix(ev.Type, ".readers"):
 		return h.readers(ev)
+	case strings.HasSuffix(ev.Type, ".status"):
+		return h.status(ev)
+	case strings.HasSuffix(ev.Type, ".cancel"):
+		return h.cancel(ev)
+	case strings.HasSuffix(ev.Type, ".eod"):
+		return h.endOfDay(ev)
 	case strings.HasSuffix(ev.Type, ".refund"):
 		return h.refund(ev)
 	case strings.HasSuffix(ev.Type, ".authorize"):

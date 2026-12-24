@@ -1,8 +1,7 @@
 package plugin
 
 import (
-	"errors"
-	"fmt"
+	"time"
 
 	"github.com/universaltill/ut-plugin-payment-zvt/zvt"
 )
@@ -43,131 +42,145 @@ func (h Host) checkTerminal(t terminal) string {
 
 func (h Host) authorize(ev event) Result {
 	p := ev.Payload
-	cur := p.Currency
 	if p.Amount <= 0 || p.Amount > maxAmount {
-		return declined(p.Amount, cur, declineInvalidAmount)
+		return declined(p.Amount, p.Currency, declineInvalidAmount)
 	}
-	gate, margin := h.gate()
-	ctx := clockCtx{deadline: h.now().Add(gate - margin), now: h.now}
+	end, ctx := h.times(p.WaitSeconds)
 
-	// Same request id again: answer from the record BEFORE looking at the
-	// settings. The first attempt may be approved or pending; a manager editing
-	// the password, currency or address since must not turn a charged payment
-	// into a definite decline. Never charge twice.
-	if a, found := h.findAttempt(ev.ID); found {
-		switch a.State {
-		case stateApproved:
-			return approved(a.Amount, cur, a.Card)
-		case statePending:
-			t := h.terminalAt(a.Slot) // the attempt's own terminal, not this call's
-			if !h.live(a) || (p.ReaderID != "" && p.ReaderID != t.ReaderID()) {
-				h.logf("zvt: attempt on %s is too old or for another terminal; not resumed", t.ReaderID())
-				h.markUnknown(a)
-				return declined(p.Amount, cur, declineOutcomeUnknown)
-			}
-			h.logf("zvt: resuming attempt on %s", t.ReaderID())
-			c := zvt.Resume(handleConn{h, a.Handle}, h.config(0, defaultPassword))
-			res, err := c.Await(ctx)
-			return h.finishAuthorize(ev, t, a.Handle, c, res, err, p.Amount, cur)
-		default:
-			return declined(p.Amount, cur, declineOutcomeUnknown)
-		}
+	// The same request id again: the record comes first, before the settings.
+	// The first call may have charged; a password or address changed since then
+	// must not turn that into a refusal.
+	a, found, _, err := h.findAttempt(ev.ID)
+	if err != nil {
+		h.logf("zvt: the payment records cannot be read: %v", err)
+		return declined(p.Amount, p.Currency, declineStorage)
 	}
+	if found {
+		return h.saleAnswer(p, h.goOnSale(ctx, end, a, p.ReaderID))
+	}
+	return h.saleAnswer(p, h.newSale(ctx, end, ev))
+}
 
+// saleEnd is an ending with the card block of an approval.
+type saleEnd struct {
+	ending
+	card approvedCard
+}
+
+func notSent(code string) saleEnd { return saleEnd{ending: ending{kind: endNotSent, code: code}} }
+
+func (h Host) saleAnswer(p payload, e saleEnd) Result {
+	switch e.kind {
+	case endPaid:
+		return approved(p.Amount, p.Currency, e.card, e.receipts)
+	case endRefused, endNotSent:
+		return declined(p.Amount, p.Currency, e.code, e.receipts...)
+	}
+	return unknown(p.Amount, p.Currency, e.last)
+}
+
+func (h Host) newSale(ctx clockCtx, end time.Time, ev event) saleEnd {
+	p := ev.Payload
 	t, dc := h.pickTerminal(p.ReaderID)
 	if dc != "" {
-		return declined(p.Amount, cur, dc)
+		return notSent(dc)
 	}
 	num, dc := resolveCurrency(h.setting("currency"), p.Currency)
 	if dc != "" {
-		return declined(p.Amount, cur, dc)
+		return notSent(dc)
 	}
 	pw, ok := h.password()
 	if !ok {
-		return declined(p.Amount, cur, declineInvalidPassword)
+		return notSent(declineInvalidPassword)
 	}
-	cfg := h.config(num, pw)
-
-	h.closeStale(t.Slot, ev.ID)
-	handle, c, dc := h.connect(ctx, t, cfg)
-	if dc != "" {
-		return declined(p.Amount, cur, dc)
+	if ev.ID == "" { // no id, no record, and then a repeat would charge again
+		return notSent(declineStorage)
 	}
-	// Record the attempt BEFORE 06 01 is written: whatever happens next, a
-	// cut or a crash leaves a record that a retry resumes.
-	h.putAttempt(attempt{ID: ev.ID, Slot: t.Slot, Handle: handle, State: statePending, Amount: p.Amount, At: h.unixNow()})
-	opts := zvt.AuthOpts{Amount: p.Amount, Currency: num}
-	// 1F1F: mirror of the last receipt number read from a 04 0F; empty if
-	// unknown, never 0. UNVERIFIED on the pilot terminals.
-	sync := ""
-	if r := h.learned(t.Slot).Receipt; r > 0 {
-		sync = fmt.Sprintf("%04d", r)
+	ls, why := h.take(t.Slot, ev.ID, end)
+	if why != "" {
+		if l, _ := h.running(t.Slot); l.ID == ev.ID {
+			return saleEnd{} // the same payment, being read by another call
+		}
+		return notSent(why)
 	}
-	opts.ReceiptSync = &sync
-	res, err := c.Authorise(ctx, opts)
-	return h.finishAuthorize(ev, t, handle, c, res, err, p.Amount, cur)
+	defer h.release(t.Slot, ls)
+	if _, found, _, err := h.findAttempt(ev.ID); err != nil || found {
+		return saleEnd{} // another call put it on file just now: ask again
+	}
+	if err := h.letGo(t.Slot, ev.ID); err != nil {
+		h.logf("zvt: could not close an older payment: %v", err)
+		return notSent(declineStorage)
+	}
+	j := h.saleJob(&attempt{ID: ev.ID, Slot: t.Slot, Amount: p.Amount}, t, ls, end)
+	e := h.start(ctx, j, h.config(num, pw), func(c *zvt.Client) (*zvt.Result, error) {
+		return c.Authorise(ctx, zvt.AuthOpts{Amount: p.Amount, Currency: num})
+	})
+	return h.closeSale(j, e)
 }
 
-// markUnknown turns a pending record into unknown WITHOUT touching its handle:
-// the number may name another payment's socket now.
-func (h Host) markUnknown(a attempt) {
-	h.putAttempt(attempt{ID: a.ID, Slot: a.Slot, State: stateUnknown, Amount: a.Amount, At: a.At})
+func (h Host) saleJob(a *attempt, t terminal, ls *lease, end time.Time) *job {
+	j := &job{op: a, t: t, owner: saleOwner(a.ID), lease: ls, end: end}
+	j.save = func() error { return h.putAttempt(*j.op) }
+	if end.Sub(h.now()) >= longWait {
+		j.abortAt = end.Add(-abortGrace - defaultMargin)
+	}
+	return j
 }
 
-// finishAuthorize turns the client's outcome into the answer and settles the
-// attempt record and the handle.
-func (h Host) finishAuthorize(ev event, t terminal, handle int32, c *zvt.Client, res *zvt.Result, err error, amount int64, cur string) Result {
-	id := ev.ID
-	unknown := func(why string) Result {
-		h.logf("zvt: outcome unknown on %s: %s", t.ReaderID(), why)
-		if c.Pending() {
-			h.putAttempt(attempt{ID: id, Slot: t.Slot, Handle: handle, State: statePending, Amount: amount, At: h.unixNow()})
-		} else {
-			h.TCP.Close(handle)
-			h.putAttempt(attempt{ID: id, Slot: t.Slot, State: stateUnknown, Amount: amount, At: h.unixNow()})
+// goOnSale answers a payment that is on file. It never sends another one.
+func (h Host) goOnSale(ctx clockCtx, end time.Time, a attempt, readerID string) saleEnd {
+	if a.State == stateApproved {
+		return saleEnd{ending: ending{kind: endPaid, receipts: h.keptReceipts(a)}, card: a.Card}
+	}
+	t := h.terminalAt(a.Slot) // the payment's own terminal, not this call's
+	if readerID != "" && readerID != t.ReaderID() {
+		return saleEnd{}
+	}
+	ls, why := h.take(a.Slot, a.ID, end)
+	if why != "" {
+		return saleEnd{} // another call is reading it, or the terminal is in use
+	}
+	defer h.release(a.Slot, ls)
+	// The first call may have ended it while this one was waiting for the record.
+	cur, found, _, err := h.findAttempt(a.ID)
+	if err != nil || !found {
+		return saleEnd{}
+	}
+	if a = cur; a.State == stateApproved {
+		return saleEnd{ending: ending{kind: endPaid, receipts: h.keptReceipts(a)}, card: a.Card}
+	}
+	pw, ok := h.password()
+	if !ok {
+		pw = defaultPassword // an open socket needs none; the terminal refuses a question with a wrong one
+	}
+	j := h.saleJob(&a, t, ls, end)
+	return h.closeSale(j, h.goOn(ctx, j, h.config(0, pw)))
+}
+
+// closeSale brings the record in line with the ending.
+func (h Host) closeSale(j *job, e ending) saleEnd {
+	switch e.kind {
+	case endPaid:
+		card, err := h.saleCard(e.info, j.op.Amount)
+		if err != nil {
+			h.logf("zvt: %v", err)
+			j.op.State = stateUnknown
+			if err := j.save(); err != nil {
+				h.logf("zvt: could not update the record: %v", err)
+			}
+			return saleEnd{ending: ending{last: e.info}}
 		}
-		return declined(amount, cur, declineOutcomeUnknown)
-	}
-	notCharged := func(code string) Result {
-		h.TCP.Close(handle)
-		h.dropAttempt(id)
-		return declined(amount, cur, code)
-	}
-	switch {
-	case err == nil:
-	case errors.Is(err, zvt.ErrOutcomeUnknown):
-		return unknown(err.Error())
-	case errors.Is(err, zvt.ErrNoAck):
-		return notCharged(declineNoReply)
-	default:
-		var neg *zvt.NegativeError
-		if errors.As(err, &neg) {
-			return notCharged(declineTerminalBusy)
+		*j.op = attempt{ID: j.op.ID, Slot: j.op.Slot, Addr: j.op.Addr, State: stateApproved, Amount: j.op.Amount, At: h.unixNow(), Card: card}
+		if err := j.save(); err != nil {
+			// The payment stands. A repeat finds the older record and asks the terminal.
+			h.logf("zvt: could not save the approval: %v", err)
 		}
-		h.logf("zvt: authorise on %s failed before the terminal accepted it: %v", t.ReaderID(), err)
-		return notCharged(declineUnreachable)
+		h.keepReceipts(*j.op, e.receipts)
+		h.learn(j.op.Slot, card.TerminalID)
+		h.logf("zvt: approved %d on %s", j.op.Amount, j.t.ReaderID())
+		return saleEnd{ending: e, card: card}
+	case endRefused, endNotSent:
+		h.dropAttempt(*j.op)
 	}
-	if res.Aborted {
-		if res.AbortCode == 0x6C { // UNVERIFIED: believed "cancelled by timeout or abort key"
-			return notCharged(declineCancelled)
-		}
-		return notCharged(declineGeneric)
-	}
-	if !res.Approved {
-		return notCharged(declineGeneric)
-	}
-	si := res.Info
-	if si.Amount != amount {
-		return unknown(fmt.Sprintf("approved amount %d differs from requested %d", si.Amount, amount))
-	}
-	ref, rerr := zvt.BuildTransactionRef(si, h.now())
-	if rerr != nil {
-		return unknown("no transaction reference can be built")
-	}
-	card := approvedCard{Ref: ref, Last4: si.PANLast4, TerminalID: si.TerminalID, Trace: si.Trace}
-	h.TCP.Close(handle)
-	h.putAttempt(attempt{ID: id, Slot: t.Slot, State: stateApproved, Amount: amount, At: h.unixNow(), Card: card})
-	h.rememberSale(t.Slot, si.Receipt, si.TerminalID)
-	h.logf("zvt: APPROVED %d on %s", amount, t.ReaderID())
-	return approved(amount, cur, card)
+	return saleEnd{ending: e}
 }

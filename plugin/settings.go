@@ -111,6 +111,10 @@ func (h Host) requireRegistration() bool {
 	return isOn(h.setting("require_registration"))
 }
 
+// printOnTill: the terminal hands its receipts to the till instead of printing
+// them (setting print_on_till, off by default).
+func (h Host) printOnTill() bool { return isOn(h.setting("print_on_till")) }
+
 func isOn(v string) bool {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "1", "true", "on", "yes":

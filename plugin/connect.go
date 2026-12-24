@@ -3,51 +3,50 @@ package plugin
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/universaltill/ut-plugin-payment-zvt/zvt"
 )
 
 func openDecline(err error) string {
 	var he *HostError
-	if errors.As(err, &he) && he.Code == CodeDenied {
+	switch {
+	case errors.Is(err, errStorage):
+		return declineStorage
+	case errors.As(err, &he) && he.Code == CodeDenied:
 		return declineNotPermitted
 	}
 	return declineUnreachable
 }
 
-// connect opens t and registers (06 00). A failed registration closes the
-// socket (the client marks it stale), then either declines (require
-// registration on) or dials once more and goes on without it. decline is ""
-// on success.
-func (h Host) connect(ctx context.Context, t terminal, cfg zvt.Config) (handle int32, c *zvt.Client, decline string) {
-	open := func() (int32, *zvt.Client, string) {
-		hd, err := h.TCP.Open(t.Host, t.Port, dialTimeout)
-		if err != nil {
-			h.logf("zvt: %s open failed: %v", t.ReaderID(), err)
-			return -1, nil, openDecline(err)
-		}
-		return hd, zvt.NewClient(handleConn{h, hd}, cfg), ""
+// connect opens t and registers (06 00). printing reports that the terminal took
+// over the setting to hand its receipts to the till. Nothing here can move money,
+// so every decline means "not sent".
+func (h Host) connect(ctx context.Context, t terminal, cfg zvt.Config, owner string, until time.Time) (handle int32, c *zvt.Client, printing bool, decline string) {
+	hd, err := h.openLink(t, dialTimeout, owner, until)
+	if err != nil {
+		h.logf("zvt: %s open failed: %v", t.ReaderID(), err)
+		return -1, nil, false, openDecline(err)
 	}
-	hd, cl, dc := open()
-	if dc != "" {
-		return -1, nil, dc
+	c = zvt.NewClient(handleConn{h, hd}, cfg)
+	printing = h.printOnTill()
+	err = c.Register(ctx, true, printing)
+	if err == nil {
+		return hd, c, printing, ""
 	}
-	if err := cl.Register(ctx, false); err != nil {
-		h.logf("zvt: %s registration failed: %v", t.ReaderID(), err)
-		h.TCP.Close(hd)
-		var neg *zvt.NegativeError
-		if !errors.Is(err, zvt.ErrNoAck) && !errors.As(err, &neg) {
-			return -1, nil, declineUnreachable // the link itself failed: nothing was sent that could charge
-		}
-		if h.requireRegistration() {
-			return -1, nil, declineRegistration
-		}
-		hd, cl, dc = open()
-		if dc != "" {
-			return -1, nil, dc
-		}
+	h.logf("zvt: %s registration failed: %v", t.ReaderID(), err)
+	var neg *zvt.NegativeError
+	if errors.As(err, &neg) && !h.requireRegistration() {
+		return hd, c, false, "" // registration is optional (2.1)
 	}
-	return hd, cl, ""
+	h.closeHandle(hd)
+	switch {
+	case neg != nil:
+		return -1, nil, false, declineRegistration
+	case errors.Is(err, zvt.ErrNoAck), errors.Is(err, zvt.ErrTimeout):
+		return -1, nil, false, declineNoReply
+	}
+	return -1, nil, false, declineUnreachable
 }
 
 func (h Host) config(cur uint16, pw string) zvt.Config {

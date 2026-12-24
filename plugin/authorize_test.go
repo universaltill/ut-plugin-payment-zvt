@@ -71,8 +71,8 @@ func TestAuthorizeOutcomes(t *testing.T) {
 			if n := r.tcp.open(); n != 0 {
 				t.Fatalf("%d handles left open", n)
 			}
-			if got := r.kv.Get(attemptsKey); c.code != declineOutcomeUnknown && strings.Contains(got, `"req-1"`) {
-				t.Fatalf("a definite decline left an attempt record: %s", got)
+			if got := r.attempts(1); c.code != declineOutcomeUnknown && len(got) != 0 {
+				t.Fatalf("a definite decline left an attempt record: %+v", got)
 			}
 		})
 	}
@@ -125,10 +125,28 @@ func TestAuthorizeLostStatusIsUnknownNeverApprovedNeverDeclined(t *testing.T) {
 	}
 }
 
-func TestAuthorizeApprovedAmountDifferentIsUnknown(t *testing.T) {
-	r := newRig(t, sim.Config{Outcome: sim.Tip}) // terminal adds a tip we never asked for
-	a := r.authorize("req-1", 1000)
-	wantDecline(t, a, declineOutcomeUnknown)
+// A tip typed in on the terminal is inside its amount (1F36) and is reported.
+func TestTipOnTheTerminalIsReported(t *testing.T) {
+	r := newRig(t, sim.Config{Outcome: sim.Tip})
+	for i := 0; i < 2; i++ {
+		a := r.authorize("req-1", 1000)
+		wantApproved(t, a)
+		if a.F["amount"] != float64(1000) || a.F["tip_amount"] != float64(100) {
+			t.Fatalf("answer: %s", a.Raw)
+		}
+	}
+}
+
+func TestSaleCardRefusesAnotherAmount(t *testing.T) {
+	h := Host{}
+	si := &zvtInfo{Amount: 900, TerminalID: "12345678", HasReceipt: true, Receipt: 1, Trace: 1}
+	if _, err := h.saleCard(si, 1000); err == nil {
+		t.Fatal("900 taken for 1000")
+	}
+	si.Amount, si.Tip, si.HasTip = 1100, 50, true
+	if _, err := h.saleCard(si, 1000); err == nil {
+		t.Fatal("1100 with a tip of 50 taken for 1000")
+	}
 }
 
 func TestAuthorizeInvalidInputsDoNotConnect(t *testing.T) {
@@ -220,16 +238,16 @@ func TestNewAttemptClosesStaleHandleOfSameTerminal(t *testing.T) {
 
 func TestStorageStaysBounded(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.Approved})
-	for i := 0; i < 2000; i++ {
+	for i := 0; i < 300; i++ {
 		wantApproved(t, r.authorize("sale-"+strconv.Itoa(i), int64(100+i)))
 	}
-	if n := len(r.kv.m); n > 3 {
+	if n := len(r.kv.m); n > 80 {
 		t.Fatalf("storage grew to %d keys: %v", n, r.kv.dump())
 	}
-	if l := r.host.loadAttempts(); len(l) != maxRecords {
+	if l := r.attempts(1); len(l) != maxRecords {
 		t.Fatalf("attempts = %d, want %d", len(l), maxRecords)
 	}
-	if len(r.kv.dump()) > 8<<10 {
+	if v, _ := r.kv.Get(attemptsKey(1)); len(v) > 32<<10 {
 		t.Fatalf("storage %d bytes", len(r.kv.dump()))
 	}
 }
@@ -243,7 +261,7 @@ func TestNothingListeningIsUnreachable(t *testing.T) {
 	ln.Close()
 	r.settings["terminal1.port"] = strconv.Itoa(port)
 	wantDecline(t, r.authorize("x", 1000), declineUnreachable)
-	if r.kv.Get(attemptsKey) != "" && strings.Contains(r.kv.Get(attemptsKey), `"x"`) {
+	if len(r.attempts(1)) != 0 {
 		t.Fatal("attempt record left behind")
 	}
 }

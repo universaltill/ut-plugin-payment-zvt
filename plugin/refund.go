@@ -1,8 +1,8 @@
 package plugin
 
 import (
-	"context"
-	"errors"
+	"fmt"
+	"time"
 
 	"github.com/universaltill/ut-plugin-payment-zvt/zvt"
 )
@@ -115,140 +115,163 @@ func (h Host) terminalForLeg(l planLeg, callReader string, reversal bool) (termi
 func (h Host) refund(ev event) Result {
 	p := ev.Payload
 	cur := p.Currency
+	end, ctx := h.times(0)
+	if ev.ID == "" { // no id, no record, and then a repeat would pay again
+		return declined(p.Amount, cur, declineRefundNotSent)
+	}
+	rec, _, err := h.findRefund(ev.ID)
+	if err != nil {
+		h.logf("zvt: the refund records cannot be read: %v", err)
+		return declined(p.Amount, cur, declineRefundStorage)
+	}
+	rec.ID = ev.ID
+	// no answers a refusal of this call. What an earlier call left open or already
+	// paid back is never covered up by it.
+	no := func(code string, slip ...zvt.Receipt) Result {
+		switch {
+		case rec.open():
+			return unknown(p.Amount, cur, nil)
+		case rec.anyDone():
+			return declined(p.Amount, cur, declineRefundPartial)
+		}
+		return declined(p.Amount, cur, code, slip...)
+	}
 	legs, dc := planRefund(p)
 	if dc != "" {
-		return declined(p.Amount, cur, dc)
+		return no(dc)
 	}
 	num, dc := resolveCurrency(h.setting("currency"), p.Currency)
 	if dc != "" {
-		return declined(p.Amount, cur, dc)
+		return no(dc)
 	}
 	pw, ok := h.password()
 	if !ok {
-		return declined(p.Amount, cur, declineInvalidPassword)
+		return no(declineInvalidPassword)
 	}
-	if p.Reversal {
-		// The receipt number wraps at 9999 and is not unique over time, so a
-		// reversal only ever targets today's payments.
-		if legs[0].Parsed.Date != h.now().Format("20060102") {
-			h.logf("zvt: reversal refused: the payment is not from today")
-			return declined(p.Amount, cur, declineUnknownOriginal)
-		}
+	// The receipt number wraps at 9999 and is not unique over time, so a reversal
+	// only ever targets today's payments. One that is already on its way is
+	// followed up after midnight too.
+	if p.Reversal && !rec.open() && legs[0].Parsed.Date != h.now().Format("20060102") {
+		h.logf("zvt: reversal refused: the payment is not from today")
+		return no(declineUnknownOriginal)
 	}
 	terms := make([]terminal, len(legs))
 	for i, l := range legs {
-		t, dc := h.terminalForLeg(l, p.ReaderID, p.Reversal)
-		if dc != "" {
-			return declined(p.Amount, cur, dc)
+		if terms[i], dc = h.terminalForLeg(l, p.ReaderID, p.Reversal); dc != "" {
+			return no(dc)
 		}
-		terms[i] = t
 	}
-
-	rec, _ := h.findRefund(ev.ID)
-	rec.ID = ev.ID
-	state := func(l planLeg) string {
-		for _, r := range rec.Legs {
-			if r.Ref == l.Ref && r.Amount == l.Amount {
-				return r.State
-			}
-		}
-		return ""
-	}
-	set := func(l planLeg, st string) {
-		out := rec.Legs[:0:0]
-		for _, r := range rec.Legs {
-			if !(r.Ref == l.Ref && r.Amount == l.Amount) {
-				out = append(out, r)
-			}
-		}
-		if st != "" {
-			out = append(out, legRec{Ref: l.Ref, Amount: l.Amount, State: st})
-		}
-		rec.Legs = out
-		rec.At = h.unixNow()
-		h.putRefund(rec)
-	}
-	// One deadline for the whole event, shared by every leg: the host cuts the
-	// guest at its gate, and a guest cut mid-send leaves the leg "sending".
-	gate, margin := h.gate()
-	ctx := clockCtx{deadline: h.now().Add(gate - margin), now: h.now}
-	anyDone := false
+	var receipts []zvt.Receipt
+	// One deadline for the whole event, shared by every leg.
 	for i, l := range legs {
-		switch state(l) {
-		case "done":
-			anyDone = true
+		at := firstOf(rec.Legs, func(r legRec) bool { return r.Ref == l.Ref && r.Amount == l.Amount })
+		if at >= 0 && rec.Legs[at].State == legDone {
 			continue
-		case "sending":
-			// The terminal may have taken the first send; it has no
-			// idempotency key, so it is never sent again.
-			return declined(p.Amount, cur, declineRefundUnknown)
 		}
-		if ctx.Err() != nil {
-			// No time left in this event: the leg is not started (and not
-			// recorded), so a retry of the same event sends it.
-			code := declineRefundNotSent
-			if anyDone {
-				code = declineRefundUnknown
-			}
-			return declined(p.Amount, cur, code)
+		e := h.refundLeg(ctx, end, &rec, at, l, terms[i], p.Reversal, h.config(num, pw))
+		switch e.kind {
+		case endPaid:
+			receipts = append(receipts, e.receipts...)
+		case endUnknown:
+			return unknown(p.Amount, cur, e.last)
+		default:
+			return no(refundCode(e), e.receipts...)
 		}
-		set(l, "sending")
-		if code := h.sendLeg(ctx, terms[i], l, p.Reversal, h.config(num, pw)); code != "" {
-			if code != declineRefundUnknown {
-				set(l, "") // definitely not sent or refused: nothing moved
-			}
-			if anyDone {
-				// An earlier leg already paid out: core must not read this as
-				// "nothing was refunded" (the cashier would pay the rest again).
-				code = declineRefundUnknown
-			}
-			return declined(p.Amount, cur, code)
-		}
-		anyDone = true
-		set(l, "done")
 	}
-	return approved(p.Amount, cur, approvedCard{Ref: legs[0].Ref})
+	return approved(p.Amount, cur, approvedCard{Ref: legs[0].Ref}, receipts)
 }
 
-// sendLeg sends one 06 30 (reversal) or 06 31 (refund) and returns "" when the
-// terminal approved it.
-func (h Host) sendLeg(ctx context.Context, t terminal, l planLeg, reversal bool, cfg zvt.Config) string {
-	handle, c, dc := h.connect(ctx, t, cfg)
-	if dc != "" {
-		return dc
+// refundCode maps an ending to the codes the contract lists as a refusal of a
+// refund (ut-docs PR 8775). Anything else would count as unknown.
+func refundCode(e ending) string {
+	if e.kind == endRefused && e.code != declineTerminalBusy && e.code != declineRegistration && e.code != declinePrinter {
+		return declineRefundDenied
 	}
-	defer h.TCP.Close(handle)
-	var res *zvt.Result
-	var err error
-	if reversal {
-		amt := l.Amount
-		res, err = c.Reverse(ctx, zvt.ReversalOpts{Receipt: l.Parsed.Receipt, Amount: &amt})
-	} else {
-		res, err = c.Refund(ctx, l.Amount)
-	}
-	switch {
-	case err == nil:
-	case errors.Is(err, zvt.ErrOutcomeUnknown):
-		return declineRefundUnknown
-	case errors.Is(err, zvt.ErrNoAck):
-		// The command was written. Silence is no proof that the terminal did not
-		// take it, and a repeat would refund twice: never "not sent".
-		return declineRefundUnknown
-	default:
-		var neg *zvt.NegativeError
-		if errors.As(err, &neg) {
-			return declineTerminalBusy
-		}
-		h.logf("zvt: refund on %s failed before the terminal accepted it: %v", t.ReaderID(), err)
+	switch e.code {
+	case declineNoReply:
 		return declineUnreachable
+	case declineStorage:
+		return declineRefundStorage
+	case declineNoTime, declinePrinter, declineCancelledByTill:
+		return declineRefundNotSent
 	}
-	switch {
-	case res.Aborted:
-		return declineGeneric
-	case !res.Approved:
-		return declineGeneric
-	case res.Info.Amount != 0 && res.Info.Amount != l.Amount:
-		return declineRefundUnknown // money moved, but not the amount asked for
+	return e.code
+}
+
+// refundLeg pays one leg back, or finds out what became of it. at is its index
+// in rec, -1 for a new one. rec is kept in step with the storage.
+func (h Host) refundLeg(ctx clockCtx, end time.Time, rec *refundRec, at int, l planLeg, t terminal, reversal bool, cfg zvt.Config) ending {
+	if at < 0 && ctx.Err() != nil {
+		return ending{kind: endNotSent, code: declineNoTime}
 	}
-	return ""
+	if at >= 0 && rec.Legs[at].Op == nil {
+		return ending{} // a record of 0.1.x: it holds nothing to check with
+	}
+	ls, why := h.take(t.Slot, "refund:"+rec.ID, end)
+	if why != "" {
+		if l, _ := h.running(t.Slot); at >= 0 || l.ID == "refund:"+rec.ID {
+			return ending{}
+		}
+		return ending{kind: endNotSent, code: why}
+	}
+	defer h.release(t.Slot, ls)
+	// Another call with this id may have changed the record since it was read.
+	if cur, found, err := h.findRefund(rec.ID); err != nil || (found && cur.At != rec.At) {
+		return ending{}
+	}
+	op := &attempt{ID: rec.ID, Slot: t.Slot, Amount: l.Amount}
+	if reversal {
+		op.Orig, op.OrigID = l.Parsed.Trace, l.Parsed.TerminalID
+	}
+	if at >= 0 {
+		op = rec.Legs[at].Op
+	}
+	j := &job{op: op, t: t, owner: fmt.Sprintf("refund:%s:%s:%d", rec.ID, l.Ref, l.Amount), lease: ls, end: end}
+	j.save = func() error { return h.putLeg(rec, legRec{Ref: l.Ref, Amount: l.Amount, State: legSending, Op: j.op}) }
+	var e ending
+	if at >= 0 {
+		e = h.goOn(ctx, j, cfg)
+	} else {
+		e = h.start(ctx, j, cfg, func(c *zvt.Client) (*zvt.Result, error) {
+			if reversal {
+				return c.Reverse(ctx, zvt.ReversalOpts{Receipt: l.Parsed.Receipt, Amount: &l.Amount})
+			}
+			return c.Refund(ctx, l.Amount)
+		})
+	}
+	if e.kind == endPaid && e.info != nil && e.info.Amount != 0 && e.info.Amount != l.Amount {
+		h.logf("zvt: the terminal paid back %d, asked for %d", e.info.Amount, l.Amount)
+		e = ending{last: e.info}
+	}
+	var err error
+	switch e.kind {
+	case endPaid:
+		err = h.putLeg(rec, legRec{Ref: l.Ref, Amount: l.Amount, State: legDone})
+	case endRefused, endNotSent:
+		err = h.putLeg(rec, legRec{Ref: l.Ref, Amount: l.Amount}) // nothing moved: a repeat may send it
+	}
+	if err != nil {
+		h.logf("zvt: could not update the refund record: %v", err)
+	}
+	return e
+}
+
+// putLeg replaces one leg of rec (an empty State removes it) and stores rec. rec
+// in memory follows even when the storage fails.
+func (h Host) putLeg(rec *refundRec, leg legRec) error {
+	had := len(rec.Legs) > 0
+	out := []legRec{}
+	for _, r := range rec.Legs {
+		if r.Ref != leg.Ref || r.Amount != leg.Amount {
+			out = append(out, r)
+		}
+	}
+	if leg.State != "" {
+		out = append(out, leg)
+	}
+	rec.Legs, rec.At = out, h.unixNow()
+	if !had && len(out) == 0 {
+		return nil // was never stored
+	}
+	return h.putRefund(*rec)
 }
