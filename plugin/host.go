@@ -68,6 +68,9 @@ type Host struct {
 	// AckGrace: how long after our acknowledgement the terminal's last
 	// transaction may be trusted. Zero = 8 s.
 	AckGrace time.Duration
+	// SettleByLast lets a lost end be decided from the terminal's last
+	// transaction. Never set outside tests until the real-terminal test is done.
+	SettleByLast bool
 }
 
 const (
@@ -151,7 +154,12 @@ func (c handleConn) Read(buf []byte, timeout time.Duration) (int, error) {
 	if errors.As(err, &he) {
 		switch he.Code {
 		case CodeInternal:
-			if c.h.now().Sub(start) >= timeout-timeout/5 {
+			// A clock set back during the read (elapsed below zero) cannot tell a
+			// timeout from a broken link: taken as a timeout, a broken link fails
+			// the next read at once. (Go's time.Now also carries a monotonic
+			// reading, which the wasip1 runtime takes from the WASI monotonic
+			// clock; that the till's runtime keeps it monotonic is unverified.)
+			if d := c.h.now().Sub(start); d < 0 || d >= timeout-timeout/5 {
 				return 0, zvt.ErrTimeout
 			}
 			return 0, io.EOF

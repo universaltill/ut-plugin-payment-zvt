@@ -459,28 +459,6 @@ func TestHostCancelBesideARunningPayment(t *testing.T) {
 	}
 }
 
-// The link dies after the approval was acknowledged: one Repeat Receipt later
-// the till has its answer.
-func TestHostSettlesALostCompletion(t *testing.T) {
-	p := startSim(t, sim.Config{Outcome: sim.LostCompletion})
-	h := install(t, "com.test.zvt.settle")
-	h.set("password", "987654") // the question needs it, a payment does not
-	h.set("settle_by_last_transaction", true)
-	h.terminal(1, p)
-	h.sync()
-	// At once the terminal may still reverse (its 5 s wait for our acknowledgement):
-	// not asked yet. After the plugin's 8 s it is.
-	wantDecline(t, h.authorize("l-1", 1200), "outcome_unknown")
-	if n := p.term.Count(0x06, 0x20); n != 0 {
-		t.Fatalf("asked inside the terminal's wait (%d)", n)
-	}
-	time.Sleep(9 * time.Second)
-	wantApproved(t, h.authorize("l-1", 1200))
-	if p.term.AuthRequests() != 1 || p.term.Count(0x06, 0x20) != 1 {
-		t.Fatalf("06 01 x%d, 06 20 x%d", p.term.AuthRequests(), p.term.Count(0x06, 0x20))
-	}
-}
-
 // attempts returns every payment record of a terminal (16 keys).
 func (h *hostRig) attempts(slot int) string {
 	out := ""
@@ -490,14 +468,17 @@ func (h *hostRig) attempts(slot int) string {
 	return out
 }
 
-// By default a lost completion stays unknown on the real host too.
-func TestHostLostCompletionStaysUnknownByDefault(t *testing.T) {
+// A lost completion stays unknown on the real host, also after the terminal's
+// wait: no setting lets the plugin decide it from the last transaction.
+func TestHostLostCompletionStaysUnknown(t *testing.T) {
 	p := startSim(t, sim.Config{Outcome: sim.LostCompletion})
 	h := install(t, "com.test.zvt.nosettle")
 	h.set("password", "987654")
 	h.terminal(1, p)
 	h.sync()
 	wantDecline(t, h.authorize("n-1", 1200), "outcome_unknown")
+	wantDecline(t, h.authorize("n-1", 1200), "outcome_unknown")
+	time.Sleep(9 * time.Second)
 	wantDecline(t, h.authorize("n-1", 1200), "outcome_unknown")
 	if p.term.AuthRequests() != 1 || p.term.Count(0x06, 0x20) != 0 {
 		t.Fatalf("06 01 x%d, 06 20 x%d", p.term.AuthRequests(), p.term.Count(0x06, 0x20))

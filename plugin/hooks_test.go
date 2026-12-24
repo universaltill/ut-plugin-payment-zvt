@@ -239,8 +239,8 @@ func TestOpenPaymentsAreNotPushedOut(t *testing.T) {
 		t.Fatalf("%d payments sent, %d answered unknown", n, sent)
 	}
 	start := time.Now()
-	r.host.Now = func() time.Time { return start.Add(keepAge + time.Hour) } // the next day there is room
-	wantDecline(t, r.authorize(sameKey("s", 21)[20], 100), "outcome_unknown")
+	r.host.Now = func() time.Time { return start.Add(keepAge + time.Hour) } // unclear ones are kept the next day too
+	wantDecline(t, r.authorize(sameKey("s", 21)[20], 100), "storage_error")
 }
 
 // The host stopped an event in the middle: its sockets are closed by the next

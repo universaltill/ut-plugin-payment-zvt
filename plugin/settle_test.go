@@ -377,7 +377,7 @@ func smallKeysRefund(t *testing.T) {
 
 // settleOn allows deciding from the terminal's last transaction, at once.
 func (r *rig) settleOn() {
-	r.settings["settle_by_last_transaction"] = "true"
+	r.host.SettleByLast = true
 	r.host.AckGrace = time.Nanosecond
 }
 

@@ -97,7 +97,5 @@
   "payment_zvt.currency.opt.pln": "Polish zloty (PLN)",
   "payment_zvt.currency.opt.ron": "Romanian leu (RON)",
   "payment_zvt.currency.opt.sek": "Swedish krona (SEK)",
-  "payment_zvt.currency.opt.usd": "US dollar (USD)",
-  "payment_zvt.settle_by_last_transaction.label": "Decide unclear payments from the terminal",
-  "payment_zvt.settle_by_last_transaction.help": "Off: a payment whose result was lost stays \"not confirmed\" until a manager checks the terminal. On: the till asks the terminal for its last payment. Leave it off until this was tested on your terminal model."
+  "payment_zvt.currency.opt.usd": "US dollar (USD)"
 }

@@ -29,10 +29,14 @@ const (
 // timed work, such as an automatic end-of-day (2.58).
 func (h Host) readers(ev event) Result {
 	rows := []readerState{}
+	refused := map[string]bool{}
 	if ev.Payload.Op == "release" { // a manager frees terminals left reserved (no till button yet)
 		for _, ref := range ev.Payload.Readers {
 			if t, ok := h.terminalByReader(ref); ok {
-				if err := h.freeTerminal(t.Slot); err != nil {
+				if err := h.freeTerminal(t.Slot); errors.Is(err, errReserved) {
+					refused[ref] = true
+					h.logf("zvt: %s not freed: a running call still renews its reservation", ref)
+				} else if err != nil {
 					h.logf("zvt: could not free %s: %v", ref, err)
 				}
 			}
@@ -44,7 +48,11 @@ func (h Host) readers(ev event) Result {
 			refs = refs[:maxStateReaders]
 		}
 		for _, ref := range refs {
-			rows = append(rows, h.readerState(ref))
+			rs := h.readerState(ref)
+			if refused[ref] {
+				rs.State, rs.Reason = "busy", declineTerminalBusy
+			}
+			rows = append(rows, rs)
 		}
 	}
 	b, _ := json.Marshal(map[string]any{"readers": rows})

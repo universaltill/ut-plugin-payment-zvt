@@ -87,12 +87,12 @@ func TestALostAcknowledgementStaysUnknown(t *testing.T) {
 	}
 }
 
-// With settle_by_last_transaction on, the terminal is asked only once its wait
+// With deciding from the last transaction on (tests only), the terminal is asked only once its wait
 // for our acknowledgement is surely over.
 func TestSettlingWaitsUntilTheTerminalCanNoLongerReverse(t *testing.T) {
 	for _, reverses := range []bool{true, false} {
 		r := newRig(t, sim.Config{Outcome: sim.Approved, AutoReverse: reverses, AckWait: 1200 * time.Millisecond})
-		r.settings["settle_by_last_transaction"] = "true"
+		r.host.SettleByLast = true
 		r.host.AckGrace = 2 * time.Second
 		ct := &cutTCP{netTCP: r.tcp, armed: map[int32]bool{}, dead: map[int32]bool{}}
 		r.host.TCP = ct
@@ -216,14 +216,34 @@ func TestAStoppedEventFreesTheTerminal(t *testing.T) {
 			t.Errorf("%v after the crash: reserved=%v", after, on)
 		}
 	}
-	now = base.Add(-time.Hour) // the clock was set back
+	// The clock was set back (round 2, M7): wall time cannot tell, so the
+	// reservation holds until its renewal count stood still for leaseStale.
+	now = base.Add(-time.Hour)
+	if _, on := r.host.running(1); !on {
+		t.Error("a clock set back ended the reservation at once")
+	}
+	now = base.Add(-time.Hour + leaseStale + time.Second)
 	if _, on := r.host.running(1); on {
-		t.Error("a clock set back keeps the reservation")
+		t.Error("a reservation nobody renews held on after a clock step back")
+	}
+	// A manager cannot free a reservation that is renewed (round 2, M6); one
+	// whose renewals stopped ends by itself.
+	now = base
+	if err := r.host.put(leaseKey(1), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, why := r.host.take(1, "again", base.Add(285*time.Second)); why != "" {
+		t.Fatal(why)
 	}
 	now = base.Add(2 * time.Second)
 	a := r.call("payment.zvt.readers", "m", map[string]any{"op": "release", "readers": []string{"terminal1"}})
+	if _, on := r.host.running(1); !on || a.Exit != 0 {
+		t.Fatalf("a manager freed a renewed reservation: %s", a.Raw)
+	}
+	now = base.Add(leaseStale + time.Second)
+	a = r.call("payment.zvt.readers", "m", map[string]any{"op": "release", "readers": []string{"terminal1"}})
 	if _, on := r.host.running(1); on || a.Exit != 0 {
-		t.Fatalf("a manager could not free the terminal: %s", a.Raw)
+		t.Fatalf("the terminal stayed reserved: %s", a.Raw)
 	}
 }
 
@@ -417,7 +437,7 @@ func TestJudgeComparesTheDate(t *testing.T) {
 // force, so receipt lines may be outstanding and nothing is settled.
 func TestARefusedLoginCountsAsPrinting(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.LostCompletion, RefuseRegistration: true})
-	r.settings["settle_by_last_transaction"] = "true"
+	r.host.SettleByLast = true
 	r.host.AckGrace = time.Nanosecond
 	wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
 	if l := r.attempts(1); len(l) != 1 || !l[0].Print {

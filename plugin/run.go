@@ -278,7 +278,7 @@ func (a *attempt) provable() bool {
 // settle asks the terminal for its last transaction (06 20, 2.21) and compares.
 func (h Host) settle(ctx context.Context, j *job, cfg zvt.Config) ending {
 	if !h.settleByLast() {
-		h.logf("zvt: the open transaction on %s stays unknown; the terminal is not asked (settle_by_last_transaction is off)", j.t.ReaderID())
+		h.logf("zvt: the open transaction on %s stays unknown; the terminal is not asked (deciding from the last transaction is off)", j.t.ReaderID())
 		return ending{}
 	}
 	// "Acknowledged" only means that our 80 00 left the till. If it did not arrive,

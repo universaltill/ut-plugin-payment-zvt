@@ -210,8 +210,9 @@ func (h Host) findAttempt(id string) (a attempt, found, complete bool, err error
 	return a, false, complete, nil
 }
 
-// putAttempt stores a payment (newest last). Only a record older than keepAge
-// makes room; when there is none the new one is refused, and nothing is sent.
+// putAttempt stores a payment (newest last). Only an approved record older than
+// keepAge makes room; a pending or unknown one is kept until it is decided,
+// however old. When there is no room the new one is refused, and nothing is sent.
 func (h Host) putAttempt(a attempt) error {
 	if a.ID == "" {
 		return errStorage
@@ -233,7 +234,7 @@ func (h Host) putAttempt(a attempt) error {
 		if len(b) <= maxKeyBytes {
 			break
 		}
-		i := firstOf(l.List[:len(l.List)-1], func(o attempt) bool { return h.aged(o.At) })
+		i := firstOf(l.List[:len(l.List)-1], func(o attempt) bool { return o.State == stateApproved && h.aged(o.At) })
 		if i < 0 {
 			return fmt.Errorf("%d payments of the last day fill the record: %w", len(l.List)-1, errStorage)
 		}
@@ -375,18 +376,24 @@ const (
 	phaseCancelling   = "cancelling"
 )
 
-// lease says which event is using a terminal. The event writes Beat every few
-// seconds while it runs; a lease whose beat stopped belongs to an event the host
-// stopped or that crashed, and ends after leaseStale. A clock set back makes
-// every older lease look stale rather than reserved for hours. A manager can
-// free a terminal at once (readers op "release").
+// lease says which event is using a terminal. The event renews it every few
+// seconds while it runs (Beat = its clock, Seq counts the renewals); a lease
+// whose renewals stopped belongs to an event the host stopped or that crashed,
+// and ends after leaseStale. A clock set back more than clockSlack cannot be
+// judged by wall time: the lease then stays reserved until its Seq stood still
+// for leaseStale, as seen by later calls (stillRenewed). Storage has no
+// compare-and-set, so a renewal reads the lease first and never writes over
+// another call's; once it saw another token it never writes again (lost).
 type lease struct {
 	ID    string `json:"id"`
 	Token uint64 `json:"token"`
 	Until int64  `json:"until"`
 	Beat  int64  `json:"beat,omitempty"`
+	Seq   uint64 `json:"seq,omitempty"`
 	Phase string `json:"phase,omitempty"`
 	Text  string `json:"text,omitempty"` // slug of the terminal's last status message
+
+	lost bool // another call holds the terminal now: never write again
 }
 
 func leaseKey(slot int) string { return "lease." + strconv.Itoa(slot) }
@@ -398,26 +405,75 @@ func (h Host) running(slot int) (lease, bool) {
 	}
 	now := h.unixNow()
 	stale := int64(leaseStale.Seconds())
-	alive := l.Token != 0 && now <= l.Until && now >= l.Beat-clockSlack && now-l.Beat <= stale
+	alive := l.Token != 0 && now <= l.Until && now-l.Beat <= stale
+	if alive && now < l.Beat-clockSlack {
+		alive = h.stillRenewed(slot, l, now)
+	}
 	return l, alive
+}
+
+// watch is what a call saw of a lease while the clock stood behind its Beat.
+type watch struct {
+	Token uint64 `json:"token"`
+	Seq   uint64 `json:"seq"`
+	At    int64  `json:"at"`
+}
+
+func watchKey(slot int) string { return "lease_watch." + strconv.Itoa(slot) }
+
+// stillRenewed judges a lease after the clock went back: reserved until the same
+// renewal (token and Seq) has been seen, on the clock as it is now, for
+// leaseStale. A running event renews within beatEvery of the step, so its Seq
+// moves on and its Beat is wall time again.
+func (h Host) stillRenewed(slot int, l lease, now int64) bool {
+	var w watch
+	if h.get(watchKey(slot), &w) == nil && w.Token == l.Token && w.Seq == l.Seq && w.At <= now {
+		return now-w.At <= int64(leaseStale.Seconds())
+	}
+	if err := h.put(watchKey(slot), watch{Token: l.Token, Seq: l.Seq, At: now}); err != nil {
+		h.logf("zvt: could not note the reservation of %s: %v", slotKey(slot), err)
+	}
+	return true
 }
 
 const (
 	leaseStale = 20 * time.Second // no beat for this long: the event is gone
 	beatEvery  = 3 * time.Second
-	clockSlack = 5 // seconds a clock may step back before a lease counts as stale
+	clockSlack = 5 // seconds a clock may step back before Seq, not wall time, decides
 )
 
-// beat shows that the event holding l is alive.
+// beat shows that the event holding l is alive. It renews every beatEvery, and
+// at once when the clock went back behind the last renewal.
 func (h Host) beat(slot int, l *lease) {
-	if l == nil || h.unixNow()-l.Beat < int64(beatEvery.Seconds()) {
+	if l == nil {
 		return
 	}
-	l.Beat = h.unixNow()
-	b, _ := json.Marshal(l)
-	if err := h.KV.Put(leaseKey(slot), b); err != nil {
+	now := h.unixNow()
+	if d := now - l.Beat; d >= 0 && d < int64(beatEvery.Seconds()) {
+		return
+	}
+	l.Beat, l.Seq = now, l.Seq+1
+	if err := h.rewrite(slot, l); err != nil {
 		h.logf("zvt: could not renew the reservation of %s: %v", slotKey(slot), err)
 	}
+}
+
+// rewrite writes l only while the lease on file is still l's own.
+func (h Host) rewrite(slot int, l *lease) error {
+	if l.lost {
+		return nil
+	}
+	var cur lease
+	if err := h.get(leaseKey(slot), &cur); err != nil {
+		return err
+	}
+	if cur.Token != l.Token {
+		l.lost = true
+		h.logf("zvt: %s is reserved by another call; this one no longer renews it", slotKey(slot))
+		return nil
+	}
+	b, _ := json.Marshal(l)
+	return h.KV.Put(leaseKey(slot), b)
 }
 
 // beating is an OnTick that only keeps the lease alive.
@@ -425,13 +481,18 @@ func (h Host) beating(slot int, l *lease) func(*zvt.Client) {
 	return func(*zvt.Client) { h.beat(slot, l) }
 }
 
-// freeTerminal ends any reservation of slot. A manager's step: the event that
-// held it, if it still runs, is not stopped, and the terminal's own "busy"
-// answer protects a payment that is still on it.
+// freeTerminal ends a reservation that nobody renews any more. A manager's
+// step; it is refused (errReserved) while a running call renews it: freeing it
+// then lets the next sale close the running payment's socket.
 func (h Host) freeTerminal(slot int) error {
+	if _, alive := h.running(slot); alive {
+		return errReserved
+	}
 	h.logf("zvt: %s freed by a manager", slotKey(slot))
 	return h.put(leaseKey(slot), nil)
 }
+
+var errReserved = errors.New("a running call holds the terminal")
 
 // take reserves a terminal for one event. why is "" on success, terminal_busy
 // when another event has it, storage_error when that cannot be written down.
@@ -463,8 +524,7 @@ func (h Host) progress(slot int, l *lease, phase, text string) {
 		return
 	}
 	l.Phase, l.Text = phase, text
-	b, _ := json.Marshal(l)
-	_ = h.KV.Put(leaseKey(slot), b) // display only
+	_ = h.rewrite(slot, l) // display only
 }
 
 // --- cancel ---
