@@ -411,3 +411,12 @@ func TestEndOfDayDoesNotCutAnOpenPayment(t *testing.T) {
 		t.Fatalf("%v", row)
 	}
 }
+
+// A cancel counts once. If the till asks again with the same id, the cashier
+// wants the payment after all.
+func TestACancelCountsOnce(t *testing.T) {
+	r := newRig(t, sim.Config{Outcome: sim.Approved})
+	r.cancel("s1")
+	wantDecline(t, r.authorize("s1", 1000), "cancelled")
+	wantApproved(t, r.authorize("s1", 1000))
+}
