@@ -4,6 +4,7 @@
 //
 //	zvt-sim serve  [-addr 127.0.0.1:20007] [-outcome approved] [-v]
 //	zvt-sim client [-addr 127.0.0.1:20007] [-password 123456] status|authorise|reversal|refund|last|totals|eod [-amount N] [-receipt N] [-print]
+//	zvt-sim script -mode no-ack|close-after-result|hang|close-after|second [-addr ...] [-amount N] [-hold D] [-after D] [-ask 2s,5s,...]
 package main
 
 import (
@@ -33,6 +34,8 @@ func main() {
 		err = serve(os.Args[2:])
 	case "client":
 		err = client(os.Args[2:])
+	case "script":
+		err = script(os.Args[2:])
 	default:
 		usage()
 	}
@@ -43,7 +46,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintf(os.Stderr, "usage: zvt-sim serve|client [flags]\noutcomes: %s\n", outcomes)
+	fmt.Fprintf(os.Stderr, "usage: zvt-sim serve|client|script [flags]\noutcomes: %s\nscript modes: %s\n", outcomes, scriptModes)
 	os.Exit(2)
 }
 
