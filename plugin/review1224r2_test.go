@@ -30,8 +30,6 @@ func TestTwoCallsOfOneRequestChargeOnceThroughARenewal(t *testing.T) {
 	}
 }
 
-// wait blocks until c is closed, or 5 s: a gate the other call never opens
-// (it was refused earlier) must not hang the test.
 // wait holds a gate until c is closed. A gate that is never reached fails the
 // test: the interleaving it was written for did not happen.
 func wait(t *testing.T, c chan struct{}) {
@@ -47,16 +45,16 @@ func twoCallsThroughARenewal(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.Approved})
 	r.host.Gate, r.host.Margin = 30*time.Second, 600*time.Millisecond
 	key := attemptsKey(1, "s1")
-	bLeased, aFound, bChecked := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	aRead, bLeased, aFound, bChecked := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var offA, offB atomic.Int64
-	var o1, o2, o3, o4, o5 sync.Once
+	var o1, o2, o3, o4, o5, o6 sync.Once
 	ka := &gateKV{KV: r.kv, gets: map[string]int{}}
 	kb := &gateKV{KV: r.kv, gets: map[string]int{}}
 	aAfterFind := false
 	ka.onGet = func(k string, n int) {
 		switch {
 		case k == "lease.1" && n == 1:
-			o1.Do(func() { wait(t, bLeased) })
+			o1.Do(func() { close(aRead); wait(t, bLeased) }) // A found it free; B reserves now
 		case k == key && n == 2: // A looks for the record after it reserved: none yet
 			o2.Do(func() { aAfterFind = true; close(aFound) })
 		case aAfterFind && k == "handle.0": // A is about to connect: wait until B looked again
@@ -65,6 +63,8 @@ func twoCallsThroughARenewal(t *testing.T) {
 	}
 	kb.onGet = func(k string, n int) {
 		switch {
+		case k == "lease.1" && n == 1: // B looks only after A found the terminal free
+			o6.Do(func() { wait(t, aRead) })
 		case k == "lease.1" && n == 2: // B read back its reservation
 			o4.Do(func() { close(bLeased) })
 		case k == key && n == 2: // B looks for the record once A reserved and looked too
