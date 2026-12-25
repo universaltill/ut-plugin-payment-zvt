@@ -22,6 +22,8 @@ Nothing is copied from the spec and the PDFs are not committed (no stated redist
 | A payment whose `04 0F` never arrived stays unknown even if the terminal shows one of the same amount. | 2.2.8 says the terminal **must** reverse it, perhaps only after the card is removed; chapter 4.2 says it **shall not**. The two disagree. |
 | TLV `1F1F` is never sent. | Chapter 4.2: a number one behind the terminal's makes it reverse its last payment. A second till, a payment typed in on the terminal or a refund moves that number, so the tag could take back somebody else's payment. 0.1.x sent it. |
 | `06 B0` is a request. "Cancelled" is only said after `06 1E` `6C`. | 2.24: whether the terminal stops depends on its implementation and on the step it is in |
+| No `06 B0` once an approving `04 0F` was acknowledged, neither for a cancel nor at the end of the wait. Without the completion the answer stays unknown: an approving `04 0F` is not the end, because `06 1E` may still follow and says the transaction failed. | 2.2.8 (stored after our acknowledgement), 2.2.9 (`06 0F` if the transaction succeeded, `06 1E` if it failed), 2.24 (what a stop does is up to the terminal); the simulator test of 2026-12-25 |
+| T3 bounds only the wait for `80 00`. From the terminal's `80 00` to its completion the wait is T4, for a login and a status enquiry too, within the call's own deadline. | PA00P016 5.2.5 (T3: "between a command and the response 80-00/84-XX"), 5.2.6 (T4: "between 80-00 from PT and completion-command", 180 s) |
 | A refund `06 31` runs like a payment: the customer presents the card. | 2.15 |
 
 ## Data
