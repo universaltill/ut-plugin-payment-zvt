@@ -500,6 +500,14 @@ func (s *session) perform(out Outcome, cfg Config, book func() last, undo func(l
 	if final && out == LostCompletion {
 		return false
 	}
+	if final && out == SilentAfterStatus {
+		quiet := cfg
+		quiet.HonourAbort = false
+		for !s.gone {
+			s.waitOrAbort(time.Second, quiet)
+		}
+		return false
+	}
 	if final && s.regCfg&0x82 == 0x82 {
 		final = s.printReceipts(l, cfg)
 	}

@@ -31,13 +31,14 @@ const (
 	LostStatus Outcome = "lost-status" // books the sale, sends 80 00, closes without 04 0F
 	Slow       Outcome = "slow"        // SlowSteps intermediate statuses, SlowDelay apart
 
-	NoAck            Outcome = "no-ack"             // books it and never answers: only the acknowledgement is lost, the link stays up
-	LostCompletion   Outcome = "lost-completion"    // 04 0F acknowledged, then the link dies before 06 0F
-	AbortAfterStatus Outcome = "abort-after-status" // 04 0F says approved, then 06 1E (2.2.9: the transaction failed)
-	WrongPIN         Outcome = "wrong-pin"          // 04 0F with result 55, the customer tries again, 04 0F with result 00
-	Busy             Outcome = "busy"               // 84 9C: not accepted
-	PaperOut         Outcome = "paper-out"          // 84 CC: not accepted
-	Locked           Outcome = "locked"             // 80 00, then 06 1E at once (PA00P015 7.1)
+	NoAck             Outcome = "no-ack"              // books it and never answers: only the acknowledgement is lost, the link stays up
+	LostCompletion    Outcome = "lost-completion"     // 04 0F acknowledged, then the link dies before 06 0F
+	SilentAfterStatus Outcome = "silent-after-status" // 04 0F acknowledged, then nothing; the link stays up (06 B0 answered 84 83)
+	AbortAfterStatus  Outcome = "abort-after-status"  // 04 0F says approved, then 06 1E (2.2.9: the transaction failed)
+	WrongPIN          Outcome = "wrong-pin"           // 04 0F with result 55, the customer tries again, 04 0F with result 00
+	Busy              Outcome = "busy"                // 84 9C: not accepted
+	PaperOut          Outcome = "paper-out"           // 84 CC: not accepted
+	Locked            Outcome = "locked"              // 80 00, then 06 1E at once (PA00P015 7.1)
 )
 
 // Amount rule when Config.Outcome is Auto (minor units, last two digits):

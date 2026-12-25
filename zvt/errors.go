@@ -22,9 +22,12 @@ var (
 	// a clear answer. Never an automatic decline and never an automatic approve.
 	ErrOutcomeUnknown = errors.New("zvt: transaction outcome unknown")
 	ErrNoPending      = errors.New("zvt: no transaction pending")
-	ErrStaleConn      = errors.New("zvt: connection is stale after an unresolved transaction; close it and dial again")
-	ErrBusy           = errors.New("zvt: a transaction is already pending on this connection")
-	ErrNoCompletion   = errors.New("zvt: no completion from terminal")
+	// ErrApproved: Abort refused, because an approving 04 0F was already
+	// acknowledged.
+	ErrApproved     = errors.New("zvt: the terminal already approved and was acknowledged; no stop is sent")
+	ErrStaleConn    = errors.New("zvt: connection is stale after an unresolved transaction; close it and dial again")
+	ErrBusy         = errors.New("zvt: a transaction is already pending on this connection")
+	ErrNoCompletion = errors.New("zvt: no completion from terminal")
 	// ErrTimeout is what a Conn.Read returns when its timeout expires with no data.
 	ErrTimeout = errors.New("zvt: read timeout")
 	// ErrNotWritten is what a Conn.Write returns when it is certain that no byte
