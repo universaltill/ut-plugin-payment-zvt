@@ -15,13 +15,11 @@ var (
 )
 
 var (
-	// ErrNoAck: no 80 00 / 84 xx within T3. The command was not accepted
-	// as far as the ECR can tell; the caller closes the socket and retries
-	// or fails (PA00P016 section 3.4).
+	// ErrNoAck: no 80 00 / 84 xx within T3. For a payment, refund, reversal or
+	// end-of-day it comes wrapped in ErrOutcomeUnknown: only the answer may be lost.
 	ErrNoAck = errors.New("zvt: terminal did not acknowledge the command within T3")
-	// ErrOutcomeUnknown: the terminal accepted a transaction (80 00) but the
-	// ECR never saw its result (no 04 0F). Never an automatic decline and
-	// never an automatic approve (PA00P016 section 4).
+	// ErrOutcomeUnknown: the command was written and the sequence did not end with
+	// a clear answer. Never an automatic decline and never an automatic approve.
 	ErrOutcomeUnknown = errors.New("zvt: transaction outcome unknown")
 	ErrNoPending      = errors.New("zvt: no transaction pending")
 	ErrStaleConn      = errors.New("zvt: connection is stale after an unresolved transaction; close it and dial again")
@@ -29,6 +27,9 @@ var (
 	ErrNoCompletion   = errors.New("zvt: no completion from terminal")
 	// ErrTimeout is what a Conn.Read returns when its timeout expires with no data.
 	ErrTimeout = errors.New("zvt: read timeout")
+	// ErrNotWritten is what a Conn.Write returns when it is certain that no byte
+	// left. Any other write error of a payment command leaves its outcome unknown.
+	ErrNotWritten = errors.New("zvt: nothing was written")
 )
 
 // NegativeError is an 84 xx response.

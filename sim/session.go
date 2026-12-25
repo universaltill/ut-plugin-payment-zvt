@@ -92,6 +92,7 @@ type bmpSet struct {
 	receipt  int64
 	hasRcpt  bool
 	password []byte
+	service  byte
 }
 
 // parseReq reads the request BMPs this terminal understands. pwFirst: the
@@ -113,7 +114,7 @@ func parseReq(d []byte, pwFirst bool) (b bmpSet, ok bool) {
 			n = 6
 		case 0x49, 0x87:
 			n = 2
-		case 0x19, 0x01, 0x02, 0x03:
+		case 0x19, 0x01, 0x02, 0x03, 0x05:
 			n = 1
 		case 0x06:
 			if len(d) < 1 {
@@ -143,6 +144,8 @@ func parseReq(d []byte, pwFirst bool) (b bmpSet, ok bool) {
 			b.amount, b.hasAmt = unbcd(d[:n]), true
 		case 0x87:
 			b.receipt, b.hasRcpt = unbcd(d[:n]), true
+		case 0x03:
+			b.service = d[0]
 		}
 		d = d[n:]
 	}
@@ -174,7 +177,7 @@ func (b *bmpSet) readTLV(d []byte) {
 }
 
 func (s *session) pwOK(pw []byte) bool {
-	want := s.t.cfg.Password
+	want := s.t.config().Password
 	if len(want) != 6 || len(pw) != 3 {
 		return false
 	}
@@ -198,15 +201,16 @@ type session struct {
 	t        *Terminal
 	c        net.Conn
 	in       chan frameIn
-	intermed bool
-	partial  bool
+	regCfg   byte // config byte of the last registration on this link
+	abortReq bool // a 06 B0 arrived during the running transaction
+	gone     bool // the ECR closed the link
 }
 
 // ServeConn runs one ECR session until the connection ends.
 func (t *Terminal) ServeConn(c net.Conn) {
 	defer c.Close()
 	s := &session{t: t, c: c, in: make(chan frameIn, 16)}
-	go readFrames(c, s.in, t.cfg.Log)
+	go readFrames(c, s.in, t.config().Log)
 	for f := range s.in {
 		if !s.handle(f) {
 			return
@@ -216,8 +220,8 @@ func (t *Terminal) ServeConn(c net.Conn) {
 
 func (s *session) send(class, instr byte, data []byte) bool {
 	b := frame(class, instr, data)
-	if s.t.cfg.Log != nil {
-		s.t.cfg.Log("PT->ECR", b)
+	if l := s.t.config().Log; l != nil {
+		l("PT->ECR", b)
 	}
 	_, err := s.c.Write(b)
 	return err == nil
@@ -225,21 +229,74 @@ func (s *session) send(class, instr byte, data []byte) bool {
 
 func (s *session) ack() bool { return s.send(0x80, 0x00, nil) }
 
+// say sends one PT message and waits for the ECR's 80 00: the PT is master and
+// never sends the next message before the last one is acknowledged.
+func (s *session) say(class, instr byte, data []byte) bool {
+	return s.send(class, instr, data) && s.awaitAck()
+}
+
+func (s *session) awaitAck() bool {
+	tm := time.NewTimer(s.t.config().AckWait)
+	defer tm.Stop()
+	for {
+		select {
+		case <-tm.C:
+			return false
+		case f, ok := <-s.in:
+			if !ok {
+				s.gone = true
+				return false
+			}
+			switch {
+			case f.class == 0x80:
+				return true
+			case f.class == 0x06 && f.instr == 0xB0:
+				s.note(f)
+				s.abortReq = true
+			case f.class == 0x84:
+				return false
+			}
+		}
+	}
+}
+
+func (s *session) note(f frameIn) {
+	s.t.mu.Lock()
+	s.t.seen = append(s.t.seen, int(f.class)<<8|int(f.instr))
+	s.t.mu.Unlock()
+}
+
 func (s *session) handle(f frameIn) bool {
-	switch {
-	case f.class == 0x80: // ECR ack of a PT message
+	if f.class == 0x80 || f.class == 0x84 { // answer to a PT message
 		return true
+	}
+	s.note(f)
+	cfg := s.t.config()
+	switch {
 	case f.class == 0x06 && f.instr == 0x00:
 		r, ok := parseRegistration(f.data)
-		if !ok || !s.pwOK(r) {
+		if !ok || !s.pwOK(r) || cfg.RefuseRegistration {
 			return s.send(0x84, 0x6C, nil) // UNVERIFIED code
 		}
-		s.intermed = f.data[3]&0x08 != 0
+		s.regCfg = f.data[3]
 		return s.ack() && s.send(0x06, 0x0F, nil)
 	case f.class == 0x05 && f.instr == 0x01:
-		return s.ack() && s.send(0x06, 0x0F, nil)
+		// [<SW-version LLLVAR>] <terminal status code>
+		return s.ack() && s.send(0x06, 0x0F, append([]byte{0xF0, 0xF0, 0xF4, 'S', 'I', 'M', '1'}, cfg.StatusCode))
 	case f.class == 0x06 && f.instr == 0xB0:
-		return s.ack() && s.send(0x06, 0x0F, nil)
+		return s.ack() // nothing is running
+	case f.class == 0x06 && f.instr == 0x20:
+		return s.repeat(f.data, cfg)
+	}
+	s.t.mu.Lock()
+	if cfg.Exclusive && s.t.active > 0 {
+		s.t.mu.Unlock()
+		return s.send(0x84, 0x9C, nil)
+	}
+	s.t.active++
+	s.t.mu.Unlock()
+	defer func() { s.t.mu.Lock(); s.t.active--; s.t.mu.Unlock() }()
+	switch {
 	case f.class == 0x06 && f.instr == 0x01:
 		return s.authorise(f.data)
 	case f.class == 0x06 && f.instr == 0x30:
@@ -249,7 +306,7 @@ func (s *session) handle(f frameIn) bool {
 	case f.class == 0x06 && (f.instr == 0x50 || f.instr == 0x10):
 		return s.endOfDay(f.data, f.instr == 0x50)
 	}
-	return s.send(0x84, 0x83, nil) // UNVERIFIED: unknown command
+	return s.send(0x84, 0x83, nil) // 83: function not possible
 }
 
 func parseRegistration(d []byte) ([]byte, bool) {
@@ -260,15 +317,43 @@ func parseRegistration(d []byte) ([]byte, bool) {
 }
 
 func (s *session) status(code byte) {
-	if s.intermed {
-		s.send(0x04, 0xFF, []byte{code})
+	if s.regCfg&0x08 != 0 {
+		s.say(0x04, 0xFF, []byte{code})
 	}
+}
+
+// repeat answers 06 20 (2.21): the 04 0F of the last transaction, whoever
+// started it, and the last receipt unless the ECR said not to print.
+func (s *session) repeat(d []byte, cfg Config) bool {
+	if cfg.SilentRepeat {
+		return true
+	}
+	req, ok := parseReq(d, true)
+	if !ok || !s.pwOK(req.password) {
+		return s.send(0x84, 0x6C, nil)
+	}
+	if cfg.NoRepeat {
+		return s.send(0x84, 0x83, nil)
+	}
+	s.t.mu.Lock()
+	l := s.t.last
+	s.t.mu.Unlock()
+	if !s.ack() {
+		return false
+	}
+	if l == nil {
+		return s.send(0x06, 0x1E, []byte{0x83}) // UNVERIFIED code
+	}
+	if req.service&0x01 != 0 && !s.say(0x04, 0x0F, s.statusInfo(*l, cfg)) {
+		return !s.gone
+	}
+	return s.send(0x06, 0x0F, nil)
 }
 
 func (s *session) authorise(d []byte) bool {
 	req, ok := parseReq(d, false)
 	if !ok || !req.hasAmt {
-		return s.send(0x84, 0x9C, nil) // UNVERIFIED code
+		return s.send(0x84, 0x9A, nil)
 	}
 	t := s.t
 	t.mu.Lock()
@@ -277,57 +362,10 @@ func (s *session) authorise(d []byte) bool {
 	if out == Auto {
 		out = outcomeForAmount(req.amount)
 	}
-	// ECR/PT sync (PA00P015 section 4): a sale whose result the ECR never saw
-	// is confirmed when the ECR mirrors its receipt in 1F1F, else reversed.
-	if t.lost != 0 {
-		if sync, has := req.tlvs[0x1F1F]; !has || string(sync) != digits(t.lost) {
-			for i := range t.sales {
-				if t.sales[i].Receipt == t.lost && !t.sales[i].Closed {
-					t.sales[i].Reversed = true
-				}
-			}
-		}
-		t.lost = 0
-	}
+	t.syncLocked(req)
 	_, askedPartial := req.tlvs[0x1F70]
 	cfg := t.cfg
 	t.mu.Unlock()
-
-	if out == Offline {
-		return false
-	}
-	if !s.ack() {
-		return false
-	}
-	switch out {
-	case Timeout:
-		return true // silence; the session lives until the ECR closes
-	case Abort:
-		s.status(0x0A)
-		s.send(0x06, 0x1E, []byte{cfg.AbortCode})
-		return true
-	case Declined:
-		s.status(0x04)
-		s.sleep(cfg.Delay)
-		return s.send(0x04, 0x0F, []byte{0x27, cfg.DeclineCode}) && s.send(0x06, 0x0F, nil)
-	case LostStatus:
-		t.mu.Lock()
-		sale := t.bookLocked(req.amount, cfg.Brand)
-		t.lost = sale.Receipt
-		t.mu.Unlock()
-		return false // close without 04 0F
-	case Slow:
-		for i := 0; i < cfg.SlowSteps; i++ {
-			s.status(0x0E)
-			if aborted := s.waitOrAbort(cfg.SlowDelay, cfg); aborted {
-				return s.send(0x06, 0x1E, []byte{cfg.AbortCode})
-			}
-		}
-	default:
-		s.status(0x0A)
-		s.status(0x04)
-	}
-	s.sleep(cfg.Delay)
 	amt, tip := req.amount, int64(0)
 	if out == Partial && askedPartial {
 		amt = req.amount / 2
@@ -335,10 +373,166 @@ func (s *session) authorise(d []byte) bool {
 	if out == Tip {
 		tip = cfg.TipAmount
 	}
-	t.mu.Lock()
-	sale := t.bookLocked(amt+tip, cfg.Brand)
-	t.mu.Unlock()
-	return s.send(0x04, 0x0F, s.statusInfo(sale, cfg, tip, out == Tip)) && s.send(0x06, 0x0F, nil)
+	return s.perform(out, cfg, func() last {
+		return last{Sale: t.bookLocked(amt+tip, cfg.Brand), tip: tip, tipped: out == Tip}
+	}, func(l last) {
+		for i := range t.sales {
+			if t.sales[i].Trace == l.Trace {
+				t.sales[i].Reversed = true
+			}
+		}
+	})
+}
+
+// syncLocked counts TLV 1F1F and does what chapter 4.2 allows: a receipt
+// number one behind the terminal's reverses the terminal's last payment.
+func (t *Terminal) syncLocked(req bmpSet) {
+	v, has := req.tlvs[0x1F1F]
+	if !has {
+		return
+	}
+	t.syncs++
+	if len(v) > 0 && atoi(string(v)) == t.receipt-1 && len(t.sales) > 0 {
+		t.sales[len(t.sales)-1].Reversed = true
+	}
+}
+
+// perform runs the sequence of 2.2 for a payment, refund or reversal: 80 00,
+// 04 FF..., 04 0F, print lines, 06 0F or 06 1E. book books it (lock held);
+// undo takes it back.
+func (s *session) perform(out Outcome, cfg Config, book func() last, undo func(last)) bool {
+	t := s.t
+	s.abortReq = false
+	commit := func() last {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		l := book()
+		t.last = &l
+		return l
+	}
+	unbook := func(l last) {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		undo(l)
+		t.trace++
+		r := l
+		r.origTrace, r.Trace = l.Trace, t.trace
+		t.last = &r // the terminal's last transaction is now the reversal
+	}
+	refuse := func(code byte) last {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.trace++
+		l := last{Sale: Sale{Receipt: t.receipt, Trace: t.trace, Amount: -1}, result: code}
+		t.last = &l
+		return l
+	}
+	switch out {
+	case Busy:
+		return s.send(0x84, 0x9C, nil)
+	case PaperOut:
+		return s.send(0x84, 0xCC, nil)
+	case Offline:
+		return false
+	case NoAck:
+		commit()
+		return true
+	}
+	if !s.ack() {
+		return false
+	}
+	aborted := func() bool {
+		s.send(0x06, 0x1E, []byte{0x6C})
+		return true
+	}
+	switch out {
+	case Locked:
+		return s.send(0x06, 0x1E, []byte{cfg.AbortCode})
+	case Timeout:
+		if s.waitOrAbort(time.Hour, cfg) {
+			return aborted()
+		}
+		return !s.gone
+	case Abort:
+		s.status(0x0A)
+		return s.send(0x06, 0x1E, []byte{cfg.AbortCode})
+	case Declined:
+		s.status(0x04)
+		if s.waitOrAbort(cfg.Delay, cfg) {
+			return aborted()
+		}
+		refuse(cfg.DeclineCode)
+		return s.say(0x04, 0x0F, []byte{0x27, cfg.DeclineCode}) && s.send(0x06, 0x0F, nil)
+	case LostStatus:
+		if s.waitOrAbort(cfg.Delay, cfg) {
+			return aborted()
+		}
+		l := commit()
+		if cfg.AutoReverse {
+			unbook(l)
+		}
+		return false // the link dies before 04 0F
+	case WrongPIN:
+		refuse(55)
+		if !s.say(0x04, 0x0F, []byte{0x27, 55}) {
+			return false
+		}
+		s.status(0x15)
+	case Slow:
+		for i := 0; i < cfg.SlowSteps; i++ {
+			s.status(0x0E)
+			if s.waitOrAbort(cfg.SlowDelay, cfg) {
+				return aborted()
+			}
+		}
+	default:
+		s.status(0x0A)
+		s.status(0x04)
+	}
+	if s.waitOrAbort(cfg.Delay, cfg) {
+		return aborted()
+	}
+	if s.gone {
+		return false // the ECR closed the link: the process is aborted (PA00P016 5.2.5)
+	}
+	l := commit()
+	final := s.say(0x04, 0x0F, s.statusInfo(l, cfg))
+	if final && out == LostCompletion {
+		return false
+	}
+	if final && s.regCfg&0x82 == 0x82 {
+		final = s.printReceipts(l, cfg)
+	}
+	if !final { // 2.2.8: not acknowledged
+		if cfg.AutoReverse {
+			unbook(l)
+		}
+		return false
+	}
+	if out == AbortAfterStatus {
+		unbook(l)
+		return s.send(0x06, 0x1E, []byte{0x66})
+	}
+	return s.send(0x06, 0x0F, nil)
+}
+
+// printReceipts sends the merchant copy and then the customer copy line by
+// line (3.5). An attribute with the top bit set ends a receipt.
+func (s *session) printReceipts(l last, cfg Config) bool {
+	for _, copyName := range []string{"H\x8eNDLERBELEG", "KUNDENBELEG"} { // CP437: 8E is A-umlaut
+		for _, ln := range []struct {
+			attr byte
+			text string
+		}{{0x40, copyName}, {0x00, "Terminal " + cfg.TerminalID}, {0x00, "Karte " + cfg.PAN}, {0x00, "Beleg " + digits(l.Receipt)}} {
+			if !s.say(0x06, 0xD1, append([]byte{ln.attr}, ln.text...)) {
+				return false
+			}
+		}
+		if !s.say(0x06, 0xD1, []byte{0xFF, 0x02}) || !s.say(0x06, 0xD1, append([]byte{0x81}, "Danke"...)) {
+			return false
+		}
+	}
+	return true
 }
 
 func digits(v int64) string {
@@ -356,28 +550,35 @@ func (s *session) waitOrAbort(d time.Duration, cfg Config) bool {
 	tm := time.NewTimer(d)
 	defer tm.Stop()
 	for {
+		if s.abortReq {
+			s.abortReq = false
+			if cfg.HonourAbort {
+				s.ack()
+				return true
+			}
+			s.send(0x84, 0x83, nil)
+		}
 		select {
 		case <-tm.C:
 			return false
 		case f, ok := <-s.in:
 			if !ok {
+				s.gone = true
 				return false
 			}
-			if f.class == 0x06 && f.instr == 0xB0 && cfg.HonourAbort {
-				s.ack()
-				return true
+			if f.class == 0x06 && f.instr == 0xB0 {
+				s.note(f)
+				s.abortReq = true
 			}
 		}
 	}
 }
 
-func (s *session) sleep(d time.Duration) {
-	if d > 0 {
-		time.Sleep(d)
+func (s *session) statusInfo(l last, cfg Config) []byte {
+	if l.result != 0 {
+		d := []byte{0x27, l.result, 0x0B}
+		return append(d, bcd(l.Trace, 3)...)
 	}
-}
-
-func (s *session) statusInfo(sale Sale, cfg Config, tip int64, tipped bool) []byte {
 	now := cfg.Now()
 	pan := cfg.PAN
 	panBCD := make([]byte, (len(pan)+1)/2)
@@ -391,23 +592,27 @@ func (s *session) statusInfo(sale Sale, cfg Config, tip int64, tipped bool) []by
 	}
 	d := []byte{0x27, 0x00}
 	d = append(d, 0x04)
-	d = append(d, bcd(sale.Amount, 6)...)
+	d = append(d, bcd(l.Amount, 6)...)
 	d = append(d, 0x0B)
-	d = append(d, bcd(sale.Trace, 3)...)
+	d = append(d, bcd(l.Trace, 3)...)
 	d = append(d, 0x0C)
 	d = append(d, bcd(int64(now.Hour())*10000+int64(now.Minute())*100+int64(now.Second()), 3)...)
 	d = append(d, 0x0D)
 	d = append(d, bcd(int64(now.Month())*100+int64(now.Day()), 2)...)
 	d = append(d, 0x29)
 	d = append(d, bcd(atoi(cfg.TerminalID), 4)...)
+	if l.origTrace != 0 {
+		d = append(d, 0x37)
+		d = append(d, bcd(l.origTrace, 3)...)
+	}
 	d = append(d, 0x49, 0x09, 0x78)
 	d = append(d, 0x87)
-	d = append(d, bcd(sale.Receipt, 2)...)
+	d = append(d, bcd(l.Receipt, 2)...)
 	d = append(d, 0x8A, cfg.CardType)
 	d = append(d, 0x22, 0xF0+byte(len(panBCD)/10), 0xF0+byte(len(panBCD)%10))
 	d = append(d, panBCD...)
-	if tipped {
-		inner := tlv([]byte{0x1F, 0x36}, bcd(tip, 6))
+	if l.tipped {
+		inner := tlv([]byte{0x1F, 0x36}, bcd(l.tip, 6))
 		inner = append(inner, tlv([]byte{0x1F, 0x3B}, []byte{0x01})...)
 		d = append(d, 0x06)
 		d = append(d, berLen(len(inner))...)
@@ -431,29 +636,27 @@ func (s *session) reverse(d []byte) bool {
 	}
 	t := s.t
 	t.mu.Lock()
-	var hit *Sale
+	hit := -1
 	for i := len(t.sales) - 1; i >= 0; i-- {
-		x := &t.sales[i]
+		x := t.sales[i]
 		if x.Receipt == req.receipt && !x.Reversed && !x.Closed {
-			hit = x
+			hit = i
 			break
 		}
 	}
-	var sale Sale
-	if hit != nil {
-		hit.Reversed = true
-		sale = *hit
-	}
 	cfg := t.cfg
 	t.mu.Unlock()
-	if !s.ack() {
-		return false
-	}
-	if hit == nil {
+	if hit < 0 {
 		// Not in the open batch (unknown, already reversed, or batch closed).
-		return s.send(0x06, 0x1E, []byte{0x64}) // UNVERIFIED code
+		return s.ack() && s.send(0x06, 0x1E, []byte{0xB5}) // B5: reversal not possible
 	}
-	return s.send(0x04, 0x0F, s.statusInfo(sale, cfg, 0, false)) && s.send(0x06, 0x0F, nil)
+	return s.perform(cfg.RefundOutcome, cfg, func() last {
+		t.sales[hit].Reversed = true
+		t.trace++
+		l := last{Sale: t.sales[hit], origTrace: t.sales[hit].Trace}
+		l.Trace = t.trace
+		return l
+	}, func(last) { t.sales[hit].Reversed = false })
 }
 
 func (s *session) refund(d []byte) bool {
@@ -462,14 +665,13 @@ func (s *session) refund(d []byte) bool {
 		return s.send(0x84, 0x6C, nil)
 	}
 	t := s.t
-	t.mu.Lock()
-	t.refunds = append(t.refunds, req.amount)
-	t.receipt = t.receipt%9999 + 1
-	t.trace++
-	sale := Sale{Receipt: t.receipt, Trace: t.trace, Amount: req.amount, Brand: t.cfg.Brand}
-	cfg := t.cfg
-	t.mu.Unlock()
-	return s.ack() && s.send(0x04, 0x0F, s.statusInfo(sale, cfg, 0, false)) && s.send(0x06, 0x0F, nil)
+	cfg := t.config()
+	return s.perform(cfg.RefundOutcome, cfg, func() last {
+		t.refunds = append(t.refunds, req.amount)
+		t.receipt = t.receipt%9999 + 1
+		t.trace++
+		return last{Sale: Sale{Receipt: t.receipt, Trace: t.trace, Amount: req.amount, Brand: cfg.Brand}}
+	}, func(last) { t.refunds = t.refunds[:len(t.refunds)-1] })
 }
 
 // Refunds returns the refund amounts the terminal processed.
@@ -479,6 +681,16 @@ func (t *Terminal) Refunds() []int64 {
 	return append([]int64(nil), t.refunds...)
 }
 
+// EndOfDays counts the 06 50 commands the terminal carried out.
+func (t *Terminal) EndOfDays() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.eods
+}
+
+// endOfDay answers 06 50 and 06 10. BMP 60 is one record (3.1.3): first and
+// last receipt number, then for each of the seven card groups a one-byte
+// binary count and a six-byte BCD turnover.
 func (s *session) endOfDay(d []byte, close bool) bool {
 	req, ok := parseReq(d, true)
 	if !ok || !s.pwOK(req.password) {
@@ -486,52 +698,40 @@ func (s *session) endOfDay(d []byte, close bool) bool {
 	}
 	t := s.t
 	t.mu.Lock()
-	type row struct {
-		n        int64
-		sum      int64
-		from, to int64
-	}
-	rows := map[byte]*row{}
-	var total int64
+	var n [8]int
+	var sum [8]int64
+	var total, from, to int64
 	for i := range t.sales {
 		x := &t.sales[i]
 		if x.Reversed || x.Closed {
 			continue
 		}
-		r := rows[x.Brand]
-		if r == nil {
-			r = &row{from: x.Receipt, to: x.Receipt}
-			rows[x.Brand] = r
-		}
-		r.n++
-		r.sum += x.Amount
-		r.from, r.to = min(r.from, x.Receipt), max(r.to, x.Receipt)
+		n[x.Brand]++
+		sum[x.Brand] += x.Amount
 		total += x.Amount
-		if close {
-			x.Closed = true
+		if from == 0 {
+			from = x.Receipt
 		}
+		to = x.Receipt
+		x.Closed = x.Closed || close
+	}
+	if close {
+		t.eods++
 	}
 	t.trace++
 	trace := t.trace
 	cfg := t.cfg
 	t.mu.Unlock()
 
-	var recs []byte
-	for b := byte(1); b <= 7; b++ { // fixed brand set, in order
-		if r := rows[b]; r != nil {
-			recs = append(recs, b)
-			recs = append(recs, bcd(r.n, 2)...)
-			recs = append(recs, bcd(r.sum, 6)...)
-			recs = append(recs, bcd(r.from, 2)...)
-			recs = append(recs, bcd(r.to, 2)...)
-		}
-	}
 	now := cfg.Now()
 	out := []byte{0x27, 0x00, 0x04}
 	out = append(out, bcd(total, 6)...)
-	if len(recs) > 0 {
-		out = append(out, 0x60, 0xF0+byte(len(recs)/100), 0xF0+byte(len(recs)/10%10), 0xF0+byte(len(recs)%10))
-		out = append(out, recs...)
+	if to != 0 {
+		out = append(out, 0x60, 0xF0, 0xF5, 0xF3) // 2+2+7*(1+6) = 53
+		out = append(append(out, bcd(from, 2)...), bcd(to, 2)...)
+		for b := 1; b <= 7; b++ {
+			out = append(append(out, byte(n[b])), bcd(sum[b], 6)...)
+		}
 	}
 	out = append(out, 0x0B)
 	out = append(out, bcd(trace, 3)...)
@@ -543,5 +743,11 @@ func (s *session) endOfDay(d []byte, close bool) bool {
 		return false
 	}
 	s.status(0x0E)
-	return s.send(0x04, 0x0F, out) && s.send(0x06, 0x0F, nil)
+	if s.waitOrAbort(cfg.Delay, cfg) {
+		return s.send(0x06, 0x1E, []byte{0x6C})
+	}
+	if cfg.Outcome == LostStatus {
+		return false
+	}
+	return s.say(0x04, 0x0F, out) && s.send(0x06, 0x0F, nil)
 }

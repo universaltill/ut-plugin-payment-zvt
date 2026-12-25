@@ -113,9 +113,9 @@ func TestRefundLostReplyIsNeverSentTwice(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.Approved})
 	ref := sold(t, r, "s1", 2000)
 	// a record in "sending" is what a cut or a lost reply leaves behind
-	r.host.putRefund(refundRec{ID: "r1", Legs: []legRec{{Ref: ref, Amount: 800, State: "sending"}}})
+	_ = r.host.putRefund(refundRec{ID: "r1", Legs: []legRec{{Ref: ref, Amount: 800, State: "sending"}}})
 	a := r.refundCall("r1", 800, false, leg(ref, 2000, nil))
-	wantDecline(t, a, declineRefundUnknown)
+	wantDecline(t, a, declineOutcomeUnknown)
 	if len(r.terms[0].Refunds()) != 0 {
 		t.Fatal("refund sent again after an unresolved send")
 	}
@@ -127,8 +127,8 @@ func TestRefundTerminalAbortIsDeclinedAndRetryable(t *testing.T) {
 	// reversing a receipt the terminal does not know answers 06 1E
 	other := strings.Replace(ref, ":"+ref[len(ref)-4:], ":0042", 1)
 	a := r.refundCall("rev", 2000, true, leg(other, 2000, nil))
-	wantDecline(t, a, declineGeneric)
-	if rec, ok := r.host.findRefund("rev"); ok && len(rec.Legs) != 0 {
+	wantDecline(t, a, declineRefundDenied)
+	if rec, ok, _ := r.host.findRefund("rev"); ok && len(rec.Legs) != 0 {
 		t.Fatalf("a refused reversal stayed 'sending': %+v", rec)
 	}
 }
@@ -184,4 +184,55 @@ func TestRequestedIsANoOp(t *testing.T) {
 	if a.Exit != 0 || a.Raw != "" || len(r.tcp.opened()) != 0 {
 		t.Fatalf("requested: %+v", a)
 	}
+}
+
+// The terminal took the refund but its acknowledgement never came. The wire has
+// no idempotency key, so silence is not proof: the refund is never sent again.
+func TestRefundWithoutAcknowledgementIsNeverSentAgain(t *testing.T) {
+	r := newRig(t, sim.Config{Outcome: sim.Approved})
+	ref := sold(t, r, "s1", 1500)
+	r.settings["t3_seconds"] = "2"
+	r.host.Gate, r.host.Margin = 6*time.Second, 600*time.Millisecond // the silence must end before the gate does
+	silent := silentAfterRefund{TCP: r.host.TCP, muted: map[int32]bool{}, sent: new(int)}
+	r.host.TCP = silent
+	l := leg(ref, 1500, map[string]any{"reader_id": "terminal1"})
+	wantDecline(t, r.refundCall("x", 1500, false, l), declineOutcomeUnknown)
+	wantDecline(t, r.refundCall("x", 1500, false, l), declineOutcomeUnknown)
+	if *silent.sent != 1 {
+		t.Fatalf("the refund was sent %d times, want once", *silent.sent)
+	}
+}
+
+// silentAfterRefund passes everything on, but once a 06 31 went out on a handle
+// nothing is read from it any more.
+type silentAfterRefund struct {
+	TCP
+	muted map[int32]bool
+	sent  *int
+}
+
+func (s silentAfterRefund) Write(h int32, p []byte) error {
+	if len(p) > 1 && p[0] == 0x06 && p[1] == 0x31 {
+		s.muted[h] = true
+		*s.sent++
+	}
+	return s.TCP.Write(h, p)
+}
+
+func (s silentAfterRefund) Read(h int32, buf []byte, timeout time.Duration) (int, error) {
+	if s.muted[h] {
+		time.Sleep(timeout)
+		return 0, &HostError{Op: "tcp_read", Code: CodeInternal}
+	}
+	return s.TCP.Read(h, buf, timeout)
+}
+
+func TestRefundOutOfTimeBeforeSendingSaysNotSent(t *testing.T) {
+	r := newRig(t, sim.Config{Outcome: sim.Approved})
+	ref := sold(t, r, "s1", 1500)
+	r.host.Margin = r.host.Gate // no time at all for this event
+	l := leg(ref, 1500, map[string]any{"reader_id": "terminal1"})
+	wantDecline(t, r.refundCall("x", 1500, false, l), declineRefundNotSent)
+	r.host.Margin = 600 * time.Millisecond
+	wantApproved(t, r.refundCall("x", 1500, false, l)) // the retry does send it
 }

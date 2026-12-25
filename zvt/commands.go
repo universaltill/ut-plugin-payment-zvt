@@ -63,13 +63,12 @@ func BuildRegistration(o RegistrationOpts) (APDU, error) {
 type AuthOpts struct {
 	Amount          int64 // minor units, excluding tip
 	Currency        uint16
-	ReceiptSync     *string // nil omits 1F1F; pointer to "" sends it empty (fresh install, never 0)
-	TipAmount       *int64  // slice 1 never sets this (design section 3)
-	PartialApproval bool    // slice 1 never sets this (design section 3)
+	TipAmount       *int64 // slice 1 never sets this (design section 3)
+	PartialApproval bool   // slice 1 never sets this (design section 3)
 }
 
 // BuildAuthorisation builds 06 01: BMP 04 amount, 49 currency, optional 06
-// TLV container (1F1F sync, 1F36 tip, 1F70 partial).
+// TLV container (1F36 tip, 1F70 partial). 1F1F is never sent: see TagReceiptSync.
 func BuildAuthorisation(o AuthOpts) (APDU, error) {
 	total := o.Amount
 	if o.TipAmount != nil {
@@ -91,10 +90,6 @@ func BuildAuthorisation(o AuthOpts) (APDU, error) {
 		d = appendBMP(d, BMPCurrency, cc)
 	}
 	var tlvs []TLV
-	if o.ReceiptSync != nil {
-		// UNVERIFIED: ASCII digits for the 1F1F value.
-		tlvs = append(tlvs, TLV{TagReceiptSync, []byte(*o.ReceiptSync)})
-	}
 	if o.TipAmount != nil {
 		tip, _ := EncodeBCD(*o.TipAmount, 6)
 		tlvs = append(tlvs, TLV{TagTip, tip})
@@ -197,10 +192,17 @@ func BuildTurnoverTotals(password string) (APDU, error) {
 	return APDU{0x06, 0x10, pw}, err
 }
 
-// BuildAbort builds 06 B0. UNVERIFIED: no data, and whether a PT accepts it
-// mid-authorisation (the ECR is not master then).
+// BuildRepeatReceipt builds 06 20 with service byte 03: send the 04 0F of the
+// last transaction, print nothing (2.21, table 5).
+func BuildRepeatReceipt(password string) (APDU, error) {
+	pw, err := pwBCD(password)
+	return APDU{0x06, 0x20, append(pw, BMPService, 0x03)}, err
+}
+
+// BuildAbort builds 06 B0 (2.24). The PT is master during a payment, and
+// whether it stops then "depends on the implementation of the PT".
 func BuildAbort() APDU { return APDU{0x06, 0xB0, nil} }
 
-// BuildStatusEnquiry builds 05 01. UNVERIFIED: empty data, and whether it is
-// free of side effects.
+// BuildStatusEnquiry builds 05 01 without data. A PT may use it to start its own
+// timed work, such as an automatic end-of-day (2.58).
 func BuildStatusEnquiry() APDU { return APDU{0x05, 0x01, nil} }

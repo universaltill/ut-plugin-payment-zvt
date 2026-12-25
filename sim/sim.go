@@ -30,6 +30,14 @@ const (
 	Tip        Outcome = "tip"         // adds TipAmount, reports 1F36 and 1F3B
 	LostStatus Outcome = "lost-status" // books the sale, sends 80 00, closes without 04 0F
 	Slow       Outcome = "slow"        // SlowSteps intermediate statuses, SlowDelay apart
+
+	NoAck            Outcome = "no-ack"             // books it and never answers: only the acknowledgement is lost, the link stays up
+	LostCompletion   Outcome = "lost-completion"    // 04 0F acknowledged, then the link dies before 06 0F
+	AbortAfterStatus Outcome = "abort-after-status" // 04 0F says approved, then 06 1E (2.2.9: the transaction failed)
+	WrongPIN         Outcome = "wrong-pin"          // 04 0F with result 55, the customer tries again, 04 0F with result 00
+	Busy             Outcome = "busy"               // 84 9C: not accepted
+	PaperOut         Outcome = "paper-out"          // 84 CC: not accepted
+	Locked           Outcome = "locked"             // 80 00, then 06 1E at once (PA00P015 7.1)
 )
 
 // Amount rule when Config.Outcome is Auto (minor units, last two digits):
@@ -57,17 +65,15 @@ func outcomeForAmount(a int64) Outcome {
 	return Approved
 }
 
-// Brand ids written into the end-of-day split. Own numbering, UNVERIFIED
-// against the spec (the spec's brand set is Girocard, JCB, Eurocard, Amex,
-// VISA, Diners, remaining).
+// Card groups of the end-of-day split, in the order PA00P015 3.1.3 fixes.
 const (
-	BrandGirocard  = 1
-	BrandJCB       = 2
-	BrandEurocard  = 3
-	BrandAmex      = 4
-	BrandVisa      = 5
-	BrandDiners    = 6
-	BrandRemaining = 7
+	BrandGirocard   = 1
+	BrandJCB        = 2
+	BrandMastercard = 3
+	BrandAmex       = 4
+	BrandVisa       = 5
+	BrandDiners     = 6
+	BrandRemaining  = 7
 )
 
 // Config of a simulated terminal.
@@ -88,8 +94,20 @@ type Config struct {
 	// with 06 1E. When false the PT ignores it (both terminal behaviours are
 	// UNVERIFIED on real hardware).
 	HonourAbort bool
-	Now         func() time.Time
-	Log         func(dir string, frame []byte) // "ECR->PT" / "PT->ECR"
+	// RefundOutcome scripts 06 31 and 06 30 ("" = approved).
+	RefundOutcome Outcome
+	// AutoReverse: a transaction whose 04 0F was not acknowledged is reversed
+	// by the terminal (2.2.8). False = it stays booked (chapter 4.2 says the
+	// terminal shall not reverse). The two chapters disagree.
+	AutoReverse        bool
+	AckWait            time.Duration // wait for the ECR's 80 00, default 300ms (T3 is 5 s)
+	StatusCode         byte          // answer to 05 01 (chapter 11), default 00 ready
+	NoRepeat           bool          // refuses 06 20 with 84 83
+	SilentRepeat       bool          // never answers 06 20
+	RefuseRegistration bool          // answers 06 00 with 84 (other commands with the right password work)
+	Exclusive          bool          // answers 84 9C while another connection has a transaction running
+	Now                func() time.Time
+	Log                func(dir string, frame []byte) // "ECR->PT" / "PT->ECR"
 }
 
 // Sale is one booked transaction in the terminal's turnover storage.
@@ -102,6 +120,15 @@ type Sale struct {
 	Closed   bool
 }
 
+// last is the transaction 06 20 repeats.
+type last struct {
+	Sale
+	result    byte
+	origTrace int64
+	tip       int64
+	tipped    bool
+}
+
 // Terminal is the shared state of one simulated terminal.
 type Terminal struct {
 	mu       sync.Mutex
@@ -109,9 +136,13 @@ type Terminal struct {
 	sales    []Sale
 	receipt  int64
 	trace    int64
-	lost     int64 // receipt of a sale whose 04 0F never reached the ECR
+	last     *last
 	refunds  []int64
 	authReqs int
+	active   int   // running transactions (Exclusive)
+	eods     int   // 06 50 commands carried out
+	seen     []int // CLASS<<8|INSTR of every ECR command
+	syncs    int   // commands that carried TLV 1F1F
 }
 
 // New returns a terminal with defaults applied.
@@ -146,6 +177,9 @@ func New(cfg Config) *Terminal {
 	if cfg.SlowDelay == 0 {
 		cfg.SlowDelay = 20 * time.Millisecond
 	}
+	if cfg.AckWait == 0 {
+		cfg.AckWait = 300 * time.Millisecond
+	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -157,6 +191,48 @@ func (t *Terminal) SetOutcome(o Outcome) {
 	t.mu.Lock()
 	t.cfg.Outcome = o
 	t.mu.Unlock()
+}
+
+// Set changes the configuration for later commands.
+func (t *Terminal) Set(f func(*Config)) {
+	t.mu.Lock()
+	f(&t.cfg)
+	t.mu.Unlock()
+}
+
+func (t *Terminal) config() Config {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.cfg
+}
+
+// OtherTill books a sale that did not come from the till under test: a second
+// till on the same terminal, or a payment typed in on the terminal itself.
+func (t *Terminal) OtherTill(amount int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.last = &last{Sale: t.bookLocked(amount, t.cfg.Brand)}
+}
+
+// Count returns how often the ECR sent the command.
+func (t *Terminal) Count(class, instr byte) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	n := 0
+	for _, c := range t.seen {
+		if c == int(class)<<8|int(instr) {
+			n++
+		}
+	}
+	return n
+}
+
+// Syncs counts commands that carried TLV 1F1F. On a real terminal that tag can
+// reverse the last payment (chapter 4.2), whoever made it.
+func (t *Terminal) Syncs() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.syncs
 }
 
 // Sales returns a copy of the turnover storage.
@@ -197,7 +273,7 @@ func (t *Terminal) Seed(brand byte, n int, total int64) {
 		if i == n-1 {
 			a = total - each*int64(n-1)
 		}
-		t.bookLocked(a, brand)
+		t.last = &last{Sale: t.bookLocked(a, brand)}
 	}
 }
 

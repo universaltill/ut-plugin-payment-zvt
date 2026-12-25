@@ -46,7 +46,7 @@ func ParseTransactionRef(s string) (TxnRef, bool) {
 	}
 	tr, e1 := strconv.ParseInt(p[3], 10, 64)
 	rc, e2 := strconv.ParseInt(p[4], 10, 64)
-	if e1 != nil || e2 != nil || tr < 0 || rc < 0 || rc > 9999 || len(p[3]) != 6 || len(p[4]) != 4 {
+	if e1 != nil || e2 != nil || tr < 0 || rc < 0 || rc > 9999 || len(p[3]) < 6 || len(p[3]) > 12 || len(p[4]) != 4 {
 		return TxnRef{}, false
 	}
 	for _, d := range p[1] + p[2] {

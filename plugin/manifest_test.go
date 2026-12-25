@@ -14,6 +14,9 @@ type manifestFile struct {
 		Key          string `json:"key"`
 		Label        string `json:"label"`
 		TriggerEvent string `json:"trigger_event"`
+		Config       struct {
+			Wait int `json:"authorize_wait_seconds"`
+		} `json:"config"`
 	} `json:"entries"`
 	Hooks []struct{ Event, Action string } `json:"hooks"`
 	Set   []struct {
@@ -88,7 +91,7 @@ func TestManifestMatchesCode(t *testing.T) {
 		declared[s.Key] = s.Type
 	}
 	for _, k := range []string{"terminal1.host", "terminal1.port", "terminal1.label", "terminal2.host", "terminal2.port",
-		"terminal2.label", "password", "t3_seconds", "currency", "require_registration"} {
+		"terminal2.label", "password", "t3_seconds", "currency", "require_registration", "print_on_till"} {
 		if declared[k] == "" {
 			t.Errorf("setting %q read by the plugin is not declared", k)
 		}
@@ -110,16 +113,19 @@ func TestManifestMatchesCode(t *testing.T) {
 	for _, h := range m.Hooks {
 		hooks[h.Event] = true
 	}
-	for _, e := range []string{"payment.zvt.authorize", "payment.zvt.requested", "payment.zvt.refund", "payment.zvt.readers"} {
+	for _, e := range []string{"payment.zvt.authorize", "payment.zvt.requested", "payment.zvt.refund", "payment.zvt.readers", "payment.zvt.status", "payment.zvt.cancel"} {
 		if !hooks[e] {
 			t.Errorf("hook %s missing", e)
 		}
 	}
 	if hooks["payment.zvt.eod"] {
-		t.Error("slice 1 has no .eod handler (design 5.5)")
+		t.Error("core has no end-of-day hook yet: declare .eod when its contract is agreed (ut-docs#1011)")
 	}
 	if len(m.Entries) != 1 || m.Entries[0].Key != "zvt" || m.Entries[0].TriggerEvent != "payment.zvt.requested" {
 		t.Errorf("entries %+v", m.Entries)
+	}
+	if w := m.Entries[0].Config.Wait; w <= int(longWait.Seconds()) || w > maxWait {
+		t.Errorf("authorize_wait_seconds %d", w)
 	}
 }
 
@@ -141,9 +147,11 @@ func TestEveryDeclineSlugHasALocaleKey(t *testing.T) {
 // The slug table and the emitted constants agree: a constant added without a
 // locale mapping fails here.
 func TestSlugTableIsComplete(t *testing.T) {
-	emitted := []string{declineOutcomeUnknown, declineRefundUnknown, declineInvalidReader, declineNotConfigured, declineInvalidAmount,
-		declineInvalidPassword, declineCurrencyMismatch, declineCurrencyUnsupported, declineUnknownOriginal, declineInvalidRefund,
-		declineUnreachable, declineNoReply, declineNotPermitted, declineRegistration, declineTerminalBusy, declineCancelled, declineGeneric}
+	emitted := []string{declineOutcomeUnknown, declineRefundDenied, declineRefundPartial, declineRefundNotSent, declineRefundStorage,
+		declineStorage, declineNoTime, declineTimeout, declineCancelledByTill, declineFailed, declinePrinter, declineInvalidReader,
+		declineNotConfigured, declineInvalidAmount, declineInvalidPassword, declineCurrencyMismatch, declineCurrencyUnsupported,
+		declineUnknownOriginal, declineInvalidRefund, declineUnreachable, declineNoReply, declineNotPermitted, declineRegistration,
+		declineTerminalBusy, declineCancelled, declineGeneric}
 	if len(emitted) != len(slugKeys) {
 		t.Fatalf("%d slugs, %d in slugKeys", len(emitted), len(slugKeys))
 	}
@@ -151,5 +159,12 @@ func TestSlugTableIsComplete(t *testing.T) {
 		if slugKeys[s] == "" {
 			t.Errorf("slug %q has no locale key", s)
 		}
+	}
+}
+
+// The card wait of up to 285 s comes with till 0.45.1; v0.45.0 cuts at 30 s.
+func TestNeedsTheTillThatGivesTheCardWait(t *testing.T) {
+	if m := loadManifest(t); m.MinPOS != "0.45.1" {
+		t.Fatalf("min_pos_version %q", m.MinPOS)
 	}
 }

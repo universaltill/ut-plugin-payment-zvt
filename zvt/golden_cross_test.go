@@ -73,8 +73,12 @@ func TestSimulatorTipAndEndOfDayGoldenBytes(t *testing.T) {
 	if err != nil || rep.Total != 1100 {
 		t.Fatalf("%+v %v", rep, err)
 	}
-	// 27 00 | 04 total | 60 LLL(13) brand 05 count 0001 amount 6B receipts 0101 0101 | 0B trace 42 | 0C | 0D
-	wantEoD := "PT->ECR 04 0F 25 27 00 04 00 00 00 00 11 00 60 F0 F1 F3 05 00 01 00 00 00 00 11 00 01 01 01 01 " +
+	// 27 00 | 04 total | 60 LLL(53): receipts 0101 0101, then count (1 binary) and
+	// turnover (6 BCD) for Girocard, JCB, Mastercard, Amex, VISA, Diners, the rest
+	// (PA00P015 13.14 section 3.1.3) | 0B trace 42 | 0C | 0D
+	none := " 00 00 00 00 00 00 00"
+	wantEoD := "PT->ECR 04 0F 4D 27 00 04 00 00 00 00 11 00 60 F0 F5 F3 01 01 01 01" + none + none + none + none +
+		" 01 00 00 00 00 11 00" + none + none + " " +
 		"0B 00 00 42 0C 12 34 56 0D 11 30"
 	if !goldenHas(lg, wantEoD) {
 		t.Errorf("EoD golden frame missing in %v", lg.all())

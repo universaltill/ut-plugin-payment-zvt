@@ -16,7 +16,7 @@ jobs:
       - name: go vet
         run: go vet ./...
       - name: go test (race)
-        run: go test ./... -race
+        run: go test ./... -race -timeout 30m # the cut-at-every-byte tests take minutes under -race
       - name: gofmt check
         run: |
           fmt_out=$(gofmt -l .)

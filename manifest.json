@@ -1,7 +1,7 @@
 {
   "id": "com.universaltill.payment-zvt",
   "name": "ZVT Card Terminal",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Take card payments on a ZVT card terminal on your shop network. The till sends the amount to the terminal and the customer pays on the terminal; the till stores only the last four card digits and a transaction reference. Reversal and refund go back to the same terminal. Up to two terminals. The link to the terminal is plain, unencrypted TCP on your shop network: keep the terminals on a separate network. Not tested against a real terminal yet; no certification or approval is claimed.",
   "author": "Universal Till",
   "website": "https://universaltill.com",
@@ -9,7 +9,7 @@
   "markets": ["DE"],
   "runtime": "wasm",
   "device_arch": "any",
-  "min_pos_version": "0.34.12",
+  "min_pos_version": "0.45.1",
   "permissions": [
     "events:receive",
     "pos.tender",
@@ -26,7 +26,10 @@
       "key": "zvt",
       "label": "Card (ZVT terminal)",
       "sort_order": 6,
-      "trigger_event": "payment.zvt.requested"
+      "trigger_event": "payment.zvt.requested",
+      "config": {
+        "authorize_wait_seconds": 285
+      }
     }
   ],
   "settings": [
@@ -187,6 +190,14 @@
       "type": "bool",
       "label": "payment_zvt.require_registration.label",
       "help": "payment_zvt.require_registration.help"
+    },
+    {
+      "key": "print_on_till",
+      "default_value": false,
+      "scope": "register",
+      "type": "bool",
+      "label": "payment_zvt.print_on_till.label",
+      "help": "payment_zvt.print_on_till.help"
     }
   ],
   "entrypoint": "./bin/plugin.wasm",
@@ -206,6 +217,14 @@
     {
       "event": "payment.zvt.readers",
       "action": "zvt.readers"
+    },
+    {
+      "event": "payment.zvt.status",
+      "action": "zvt.status"
+    },
+    {
+      "event": "payment.zvt.cancel",
+      "action": "zvt.cancel"
     }
   ]
 }

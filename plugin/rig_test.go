@@ -20,19 +20,35 @@ const testPAN = "4111111111111111" // the simulator's published scheme test numb
 type memKV struct {
 	mu sync.Mutex
 	m  map[string][]byte
+	// lose: "error" = every write is refused, "silent" = it answers ok and keeps
+	// nothing. unreadable: the host fails every read.
+	lose       string
+	unreadable bool
 }
 
 func newKV() *memKV { return &memKV{m: map[string][]byte{}} }
 
-func (k *memKV) Get(key string) string {
+func (k *memKV) Get(key string) (string, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return string(k.m[key])
+	if k.unreadable {
+		return "", &HostError{"storage_get", CodeInternal}
+	}
+	return string(k.m[key]), nil
 }
 
 func (k *memKV) Put(key string, v []byte) error {
+	if len(v) == 0 { // the till's plugin_storage.value is NOT NULL and an empty value arrives as NULL
+		return &HostError{"storage_set", CodeInternal}
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	switch k.lose {
+	case "error":
+		return &HostError{"storage_set", CodeInternal}
+	case "silent":
+		return nil
+	}
 	if len(key) > 128 || len(v) > 64<<10 {
 		return &HostError{"storage_set", CodeInvalid}
 	}
@@ -66,6 +82,8 @@ type netTCP struct {
 	// dropOnAuth closes the connection right after a 06 01 is written: the
 	// terminal got the command, the link then died before any acknowledgement.
 	dropOnAuth bool
+	// speed divides read timeouts, for a clock that runs faster (rig.fast).
+	speed time.Duration
 	// onClose runs after a handle is closed (tests move the clock with it).
 	onClose func()
 }
@@ -125,6 +143,9 @@ func (n *netTCP) Read(h int32, buf []byte, timeout time.Duration) (int, error) {
 	c := n.get(h)
 	if c == nil {
 		return 0, &HostError{"tcp_read", CodeNotFound}
+	}
+	if n.speed > 0 {
+		timeout /= n.speed
 	}
 	_ = c.SetReadDeadline(time.Now().Add(timeout))
 	k, err := c.Read(buf)
@@ -225,6 +246,14 @@ func (r *rig) addTerminal(slot int, cfg sim.Config) *sim.Terminal {
 	r.terms[slot-1] = term
 	r.setHostFor(slot, ln)
 	return term
+}
+
+func (r *rig) attempts(slot int) []attempt {
+	l, err := r.host.loadAttempts(slot)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return l.List
 }
 
 type answer struct {

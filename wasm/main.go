@@ -62,8 +62,11 @@ func readGrow(call func(dst []byte) int32) (string, int32) {
 	}
 	if int(n) > len(buf) {
 		buf = make([]byte, n)
-		if n = call(buf); n < 0 || int(n) > len(buf) {
-			return "", -1
+		if n = call(buf); n < 0 {
+			return "", n
+		}
+		if int(n) > len(buf) {
+			return "", plugin.CodeInternal // it grew in between
 		}
 	}
 	return string(buf[:n]), n
@@ -80,13 +83,16 @@ func setting(key string) string {
 
 type kv struct{}
 
-func (kv) Get(key string) string {
+func (kv) Get(key string) (string, error) {
 	kp, kl := ptrOf([]byte(key))
-	v, _ := readGrow(func(dst []byte) int32 {
+	v, rc := readGrow(func(dst []byte) int32 {
 		dp, dc := ptrOf(dst)
 		return storageGet(kp, kl, dp, dc)
 	})
-	return v
+	if rc < 0 && rc != plugin.CodeNotFound {
+		return "", &plugin.HostError{Op: "storage_get", Code: rc}
+	}
+	return v, nil
 }
 
 func (kv) Put(key string, v []byte) error {

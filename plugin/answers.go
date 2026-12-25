@@ -1,13 +1,26 @@
 package plugin
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/universaltill/ut-plugin-payment-zvt/zvt"
+)
 
 // Decline slugs. Each one is a cashier-visible decision, so each has a locale
 // key (see slugKeys and the locale test): terminal text never reaches the
 // cashier, only these.
 const (
-	declineOutcomeUnknown      = "outcome_unknown" // core's name: may have been charged
-	declineRefundUnknown       = "refund_outcome_unknown"
+	declineOutcomeUnknown      = "outcome_unknown" // core's name: money may have moved
+	declineRefundDenied        = "refund_denied"
+	declineRefundPartial       = "refund_partial"
+	declineRefundNotSent       = "refund_not_sent"
+	declineRefundStorage       = "refund_storage_error"
+	declineStorage             = "storage_error"
+	declineNoTime              = "no_time_left"
+	declineTimeout             = "reader_timeout"
+	declineCancelledByTill     = "cancelled"
+	declineFailed              = "payment_failed"
+	declinePrinter             = "printer_not_ready"
 	declineInvalidReader       = "invalid_reader"
 	declineNotConfigured       = "not_configured"
 	declineInvalidAmount       = "invalid_amount"
@@ -28,7 +41,16 @@ const (
 // slugKeys maps every decline slug the plugin can emit to its locale key.
 var slugKeys = map[string]string{
 	declineOutcomeUnknown:      "payment_zvt.pay.unknown_body",
-	declineRefundUnknown:       "payment_zvt.err.refund_unknown",
+	declineRefundDenied:        "payment_zvt.err.refund_denied",
+	declineRefundPartial:       "payment_zvt.err.refund_partial",
+	declineRefundNotSent:       "payment_zvt.err.refund_not_sent",
+	declineRefundStorage:       "payment_zvt.err.refund_not_sent",
+	declineStorage:             "payment_zvt.err.storage",
+	declineNoTime:              "payment_zvt.err.no_time",
+	declineTimeout:             "payment_zvt.pay.timeout",
+	declineCancelledByTill:     "payment_zvt.pay.cancelled",
+	declineFailed:              "payment_zvt.pay.failed",
+	declinePrinter:             "payment_zvt.err.printer",
 	declineInvalidReader:       "payment_zvt.err.invalid_reader",
 	declineNotConfigured:       "payment_zvt.err.not_configured",
 	declineInvalidAmount:       "payment_zvt.err.invalid_amount",
@@ -65,11 +87,28 @@ func result(fields map[string]any, exit int) Result {
 	return Result{Body: b, Exit: exit}
 }
 
-func declined(amount int64, currency, code string) Result {
-	return result(map[string]any{
+func declined(amount int64, currency, code string, slip ...zvt.Receipt) Result {
+	f := map[string]any{
 		"provider": "zvt", "amount": amount, "currency": currency,
 		"outcome": "declined", "decline_code": code,
-	}, exitDeclined)
+	}
+	addReceipts(f, slip)
+	return result(f, exitDeclined)
+}
+
+// unknown says that money may have moved. last is the terminal's last
+// transaction when it could not be told apart: core ignores it today, the log
+// has it too, and a manager can compare it.
+func unknown(amount int64, currency string, last *zvtInfo) Result {
+	f := map[string]any{
+		"provider": "zvt", "amount": amount, "currency": currency,
+		"outcome": "declined", "decline_code": declineOutcomeUnknown,
+	}
+	if last != nil && last.HasReceipt {
+		f["terminal_last"] = map[string]any{"receipt": last.Receipt, "trace": last.Trace, "amount": last.Amount,
+			"date": last.Date, "time": last.Time, "approved": last.ResultCode == 0}
+	}
+	return result(f, exitDeclined)
 }
 
 // approvedCard is the card-present part of an approval: brand-less, last four
@@ -79,9 +118,10 @@ type approvedCard struct {
 	Last4      string `json:"last4,omitempty"`
 	TerminalID string `json:"tid,omitempty"`
 	Trace      int64  `json:"trace,omitempty"`
+	Tip        int64  `json:"tip,omitempty"`
 }
 
-func approved(amount int64, currency string, c approvedCard) Result {
+func (c approvedCard) fields(amount int64, currency string) map[string]any {
 	f := map[string]any{
 		"provider": "zvt", "amount": amount, "currency": currency,
 		"outcome": "approved", "transaction_ref": c.Ref,
@@ -95,5 +135,14 @@ func approved(amount int64, currency string, c approvedCard) Result {
 	if c.Trace > 0 {
 		f["trace_id"] = c.Trace
 	}
+	if c.Tip > 0 {
+		f["tip_amount"] = c.Tip
+	}
+	return f
+}
+
+func approved(amount int64, currency string, c approvedCard, slip []zvt.Receipt) Result {
+	f := c.fields(amount, currency)
+	addReceipts(f, slip)
 	return result(f, exitOK)
 }

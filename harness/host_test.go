@@ -226,7 +226,15 @@ func (h *hostRig) storage(key string) string {
 }
 
 func (h *hostRig) allStorage() string {
-	return h.storage("attempts") + h.storage("refunds") + h.storage("last_receipt_sync")
+	out := h.storage("last_receipt_sync")
+	out += h.attempts(1) + h.attempts(2)
+	for _, k := range []string{"lease.1", "eod.1", "receipt.1"} {
+		out += h.storage(k)
+	}
+	for i := 0; i < 8; i++ {
+		out += h.storage("refunds." + strconv.Itoa(i))
+	}
+	return out
 }
 
 func TestManifestIsAcceptedByTheHost(t *testing.T) {
@@ -341,6 +349,9 @@ func TestHostGateCutThenResume(t *testing.T) {
 	if testing.Short() {
 		t.Skip("takes ~30 s: the real host gate is 30 s")
 	}
+	if coreWaits(t) {
+		t.Skip("this till gives the payment authorize_wait_seconds: see TestHostLongWait")
+	}
 	t.Parallel()
 	p := startSim(t, sim.Config{Outcome: sim.Approved, Delay: 27 * time.Second})
 	h := install(t, "com.test.zvt.cut")
@@ -352,8 +363,8 @@ func TestHostGateCutThenResume(t *testing.T) {
 	if a.Took < 24*time.Second || a.Took > 29*time.Second {
 		t.Fatalf("the plugin answered after %v, want about 25 s (gate 30 s minus 5 s)", a.Took)
 	}
-	if !strings.Contains(h.storage("attempts"), `"state":"pending"`) {
-		t.Fatalf("attempt not stored: %s", h.storage("attempts"))
+	if !strings.Contains(h.attempts(1), `"state":"pending"`) {
+		t.Fatalf("attempt not stored: %s", h.attempts(1))
 	}
 	b := h.authorize("cut-1", 2500)
 	wantApproved(t, b)
@@ -372,6 +383,9 @@ func TestHostAddressChangeMidAttempt(t *testing.T) {
 	if testing.Short() {
 		t.Skip("takes ~30 s")
 	}
+	if coreWaits(t) {
+		t.Skip("this till gives the payment authorize_wait_seconds")
+	}
 	t.Parallel()
 	p := startSim(t, sim.Config{Outcome: sim.Approved, Delay: 27 * time.Second})
 	other := startSim(t, sim.Config{Outcome: sim.Approved})
@@ -383,5 +397,90 @@ func TestHostAddressChangeMidAttempt(t *testing.T) {
 	wantDecline(t, h.authorize("m-1", 1500), "outcome_unknown")
 	if other.term.AuthRequests() != 0 || p.term.AuthRequests() != 1 {
 		t.Fatalf("auths old=%d new=%d", p.term.AuthRequests(), other.term.AuthRequests())
+	}
+}
+
+// coreWaits reports whether the till next door knows authorize_wait_seconds
+// (universal-till v0.45.1 and later).
+func coreWaits(t *testing.T) bool {
+	t.Helper()
+	mod, err := exec.Command("go", "list", "-f", "{{.Dir}}", "github.com/universaltill/universal-till/internal/plugins").Output()
+	if err != nil {
+		return false
+	}
+	files, _ := filepath.Glob(filepath.Join(strings.TrimSpace(string(mod)), "*.go"))
+	for _, f := range files {
+		if b, _ := os.ReadFile(f); !strings.HasSuffix(f, "_test.go") && bytes.Contains(b, []byte("authorize_wait_seconds")) {
+			return true
+		}
+	}
+	return false
+}
+
+// A customer who needs 40 s: past the old 30 s limit, on the real host.
+func TestHostLongWait(t *testing.T) {
+	if testing.Short() || !coreWaits(t) {
+		t.Skip("takes 40 s and needs universal-till v0.45.1")
+	}
+	t.Parallel()
+	p := startSim(t, sim.Config{Outcome: sim.Approved, Delay: 40 * time.Second})
+	h := install(t, "com.test.zvt.wait")
+	h.terminal(1, p)
+	h.sync()
+	a := h.authorize("w-1", 2500)
+	wantApproved(t, a)
+	if a.Took < 40*time.Second || p.term.AuthRequests() != 1 {
+		t.Fatalf("took %v, %d payments", a.Took, p.term.AuthRequests())
+	}
+}
+
+// Cancel and status run beside the payment in their own module instances and
+// reach it only through the plugin's storage.
+func TestHostCancelBesideARunningPayment(t *testing.T) {
+	p := startSim(t, sim.Config{Outcome: sim.Timeout, HonourAbort: true})
+	h := install(t, "com.test.zvt.cancel")
+	h.terminal(1, p)
+	h.sync()
+	done := make(chan answer, 1)
+	go func() { done <- h.authorize("c-1", 1500) }()
+	time.Sleep(3 * time.Second)
+	ask := map[string]any{"op": "status", "kind": "authorize", "authorize_request_id": "c-1", "amount": 1500, "currency": "eur"}
+	if s := h.fire("payment.zvt.status", "q-1", ask); s.str("outcome") != "pending" || s.str("progress") != "on_machine" {
+		t.Fatalf("status: %s", s.Raw)
+	}
+	if c := h.fire("payment.zvt.cancel", "x-1", map[string]any{"authorize_request_id": "c-1"}); c.Exit != 0 || c.F["ok"] != true {
+		t.Fatalf("cancel: %s", c.Raw)
+	}
+	select {
+	case a := <-done:
+		wantDecline(t, a, "cancelled")
+	case <-time.After(10 * time.Second):
+		t.Fatal("the cancel did not reach the payment")
+	}
+}
+
+// attempts returns every payment record of a terminal (16 keys).
+func (h *hostRig) attempts(slot int) string {
+	out := ""
+	for b := 0; b < 16; b++ {
+		out += h.storage("attempts." + strconv.Itoa(slot) + "." + strconv.Itoa(b))
+	}
+	return out
+}
+
+// A lost completion stays unknown on the real host, also after the terminal's
+// wait: no setting lets the plugin decide it from the last transaction.
+func TestHostLostCompletionStaysUnknown(t *testing.T) {
+	p := startSim(t, sim.Config{Outcome: sim.LostCompletion})
+	h := install(t, "com.test.zvt.nosettle")
+	h.set("password", "987654")
+	h.terminal(1, p)
+	h.sync()
+	wantDecline(t, h.authorize("n-1", 1200), "outcome_unknown")
+	wantDecline(t, h.authorize("n-1", 1200), "outcome_unknown")
+	time.Sleep(9 * time.Second)
+	wantDecline(t, h.authorize("n-1", 1200), "outcome_unknown")
+	if p.term.AuthRequests() != 1 || p.term.Count(0x06, 0x20) != 0 {
+		t.Fatalf("06 01 x%d, 06 20 x%d", p.term.AuthRequests(), p.term.Count(0x06, 0x20))
 	}
 }

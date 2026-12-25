@@ -3,7 +3,7 @@
 ```
 till (universal-till)                      plugin.wasm (wasm/main.go)                 card terminal
   payment.zvt.authorize ──stdin JSON──►   plugin.Handle ──► zvt.Client ──tcp_*──►  ZVT over plain TCP
-        ◄── stdout JSON + exit code ──    state in plugin storage (3 keys)         (or sim/ in tests)
+        ◄── stdout JSON + exit code ──    state in plugin storage (fixed keys)     (or sim/ in tests)
 ```
 
 - `zvt/`: APDU framing, BCD, bitmaps, TLV, command builders, decoders, `Client` over an injected `Conn` and `Clock`. No `net` import.
@@ -12,51 +12,80 @@ till (universal-till)                      plugin.wasm (wasm/main.go)           
   (settings, storage, `tcp_*`, clock, log). `wasm/main.go` binds those to the host functions; tests bind fakes and the real host (`harness/`).
 - `sim/`: independent terminal implementation (does not import `zvt/`), scripted outcomes, used by every test as the terminal.
 
-## Authorize
+## One runner for everything that moves money (`plugin/run.go`)
 
-1. Validate: amount 1..999999999999 minor units, a configured terminal with a valid address, currency, password (six digits).
-   Any failure declines before a connection is made.
-2. Same request id seen before: approved attempt returns the stored answer; a pending attempt is **resumed**; an unknown one answers `outcome_unknown` again.
-3. Close any stale handle of that terminal (one live handle per terminal; the host allows 4), `tcp_open`, register `06 00` (failure declines when "require terminal login" is on, otherwise redial and go on).
-4. Store the attempt as `pending`, then send `06 01` (amount, currency, `1F1F` last-receipt mirror, empty when unknown).
-5. Acknowledge every terminal message (`80 00 00`); read until `04 0F` and `06 0F`.
-6. The host cuts a TCP plugin's payment event at 30 s. The plugin stops reading at 25 s, keeps the socket open in the host's handle registry, leaves the attempt `pending` and answers `outcome_unknown`. The next event with the same id builds `zvt.Resume` on the stored handle and reads on.
+A payment, a refund leg and a reversal all go through `start`, `goOn`, `finish`, `settle`:
 
-`outcome_unknown` is also the answer when `80 00` arrived but `04 0F` did not, when the approved amount differs from the requested amount,
-and when no `transaction_ref` can be built. It is printed as `decline_code: outcome_unknown` with a non-zero exit, which core reads as "may have been charged".
+1. Take the **lease** of the terminal. One event at a time uses it; a second one is told `terminal_busy` and sends nothing. The holder renews it every 3 s
+   (wall time and a renewal count `seq`); a lease not renewed for 20 s has ended. After a clock set back more than 5 s, wall time cannot tell: the lease
+   then holds until later calls have seen the same `seq` for 20 s, and the holder renews at once when its clock went back. A manager's `release`
+   frees only a lease nobody renews.
+   Storage has no compare-and-set. A renewal reads the lease first and never writes over another call's; once it saw another call's lease it
+   never writes again. The lease is read again right before the command is sent. A call that lost it sends nothing,
+   answers `outcome_unknown` and leaves the record on file: it may belong to the winner of the same request id. What remains is the gap between
+   one renewal's read and its write (microseconds), inside which the other call would have to reserve, log in and put its record on file.
+2. Connect and register. Nothing sent so far can move money, so every failure is a plain "not sent".
+3. Put the command on file **and read it back**. If that fails nothing is sent. The first write of a new sale never replaces an approved
+   record of the same request id (another call finished it meanwhile): it sends nothing and answers `outcome_unknown`.
+4. Send. Acknowledge every terminal message. A `04 0F` is stored before it is acknowledged, because the acknowledgement makes the payment final.
+5. The end is one of four: paid, refused, not sent, **unknown**. Unknown is the default of the type; nothing falls into "refused" by accident.
 
-`transaction_ref` = `zvt1:<terminal id>:<yyyymmdd>:<trace>:<receipt>`. The 4-digit receipt number wraps, so the date and trace are part of it.
+Unknown is not the end:
 
-Resume rules: a retry is answered from the stored record before any setting is read; it resumes on the attempt's own terminal only, and only
-within 4 minutes (the host restarts handle numbers at 0 after a reload or restart, so an older number may name another payment's socket; such
-an attempt is marked unknown and its handle is never closed). A link that dies after `06 01` was written and before `80 00` is
-`outcome_unknown`; only a connection that never opened (or a clean T3 silence) is a plain decline. Records are bounded to 8: a retry after 8 newer
-records is a new attempt (accepted trade-off).
+- The link still works and the terminal is still busy with the customer: the socket stays open, with its owner on file. The next call with the same id reads on.
+- The link is gone: the answer stays `outcome_unknown`, and a manager checks the terminal. The terminal is **not asked**: whether a
+  real terminal shows its automatic reversal in its last transaction, and how long it waits for our acknowledgement (T3 is only a default,
+  PA00P016 5.2.5), is not verified (`real-terminal-test-plan.md`, test 1). No setting switches it on.
+- `settle` (asking for the last transaction and `judge`, table in `zvt-spec-notes.md`) stays in the code for that test, reachable only from
+  tests (`Host.SettleByLast`). It asks no sooner than 8 s after our last write; if nothing is proved, the answer stays `outcome_unknown`.
+- A command that is on file is **never sent again**, and no refusal on a repeat (busy, wrong password, address changed) is reported as an answer about the money.
+
+A handle number alone is not trusted: the host counts from 0 again after a reload. `handle.<n>` names the owner, and a socket is only read or closed by it.
+Sockets of an event the host stopped are closed by the next one.
+
+## Wait, cancel, status
+
+- The manifest asks for `authorize_wait_seconds` 285. The till sends back the value it allows (30 to 300 s); without one the plugin assumes 30 s. It stops
+  reading 5 s before that. In a wait of a minute or more it sends `06 B0` 12 s earlier and says `reader_timeout` only when the terminal confirms.
+- `.cancel` writes the request id to `cancel.<slot>`. The running call sees it within a second, sends `06 B0` itself (again every 10 s) and keeps reading. A payment
+  nobody reads any more is stopped by the cancel call itself, so the customer cannot pay it later. Approved anyway: it is reported as approved.
+- `.status` only looks while a payment runs (`not_on_machine`, `on_machine`, `cancelling`). Otherwise it does what a repeated authorize does. `not_found` is
+  only said when no older record was ever dropped.
 
 ## Reversal and refund
 
 Both need a usable `zvt1` reference in `original_payments`; without one: `unknown_original_payment`, never a guess by amount or time.
 Reversal (`06 30`) addresses a receipt number, so it only runs for a payment of today and only on the terminal whose id is in the reference
 (the reader id from core is cross-checked with the id learned from earlier approvals). Refund (`06 31`) has no link to an original payment,
-so it is sent to the terminal that took the payment and the amount is checked against the leg. A terminal id remembered from an approval is trusted only while the terminal address is unchanged. A record is written before sending; a retry
-after a lost reply declines `refund_outcome_unknown` and is never sent twice. Per-leg `refund_amount` from core is honoured; several legs
-without an allocation are refused. If an earlier leg paid out and a later one fails, the answer is `refund_outcome_unknown`, not a decline.
+so it is sent to the terminal that took the payment and the amount is checked against the leg. A terminal id remembered from an approval is trusted only while the
+terminal address is unchanged. Per-leg `refund_amount` from core is honoured; several legs without an allocation are refused. The answer codes are those of the
+till's payment contract (ut-docs PR 8775): `refund_denied`, `refund_partial` (one leg paid, another not), `refund_not_sent`, `refund_storage_error`, `outcome_unknown`.
+
+`transaction_ref` = `zvt1:<terminal id>:<yyyymmdd>:<trace>:<receipt>`. The 4-digit receipt number wraps, so the date and trace are part of it.
+
+## End-of-day (`plugin/eod.go`)
+
+`payment.zvt.eod` with a `close_id` sends `06 50` to every set up terminal and returns one row for each: total, receipt range, totals by card group and whether they add
+up. One close id cuts a terminal once: a repeat returns the stored totals, and a cut whose answer was lost stays `unknown`. A terminal that fails never
+fails the call. **The till has no hook for this yet, so the manifest does not declare it and nothing calls it.** The shape is a proposal (ut-docs#1011).
 
 ## Storage (fixed keys, never one per sale)
 
-`attempts` (last 8), `refunds` (last 8), `last_receipt_sync` (per terminal: last receipt, terminal id, cached readers probe). A 2,000-sale test keeps it at 3 keys.
-No card data is stored: the reference, last four digits, terminal id and trace only. The password is a secret setting and is never logged or stored by the plugin.
+`plugin/state.go` lists them. Payments: 16 keys per terminal, refunds: 8 keys, spread by request id. An approved record is kept at least 25 hours (the till
+asks again for 330 s, a manager may retry the next day) and is never pushed out by count: a repeat whose record had gone would be sent as a new
+payment. A pending or unknown payment and an open refund are never dropped, however old: `payment.zvt.status` answers `pending` for them. When a key
+holds no approved record older than 25 hours, the new payment or refund is refused and nothing is sent. There is no step yet with which a manager
+closes an unknown record in the plugin (no till caller); each of the 16 keys holds a few hundred records. Records of 0.1.x are still read. No card data is stored: the reference, last four digits, terminal id, trace, and, with
+"print card slips on the till", the lines of the last slip with card numbers masked. The password is a secret setting and is never logged or stored by the plugin.
 
-## Host work this version needs (follow-up cards, none done here)
+## Host work still missing
 
 | Seam | Why |
 |---|---|
-| 5.0 satellite refusal | the plugin must never run on a satellite till (ADR-0086, ADR-0233 slice-1 condition) |
-| 5.1 terminal gate | the 30 s gate cuts a customer who is still typing a PIN; **precondition of any use with a real customer** |
-| 5.2 status / abort | cancel from the till, and resolve an unknown outcome without a retry |
-| 5.3 progress channel | "Enter PIN on the terminal" text for the cashier |
-| 5.4 tip capability | a tip model for terminals that support it |
-| 5.5 end-of-day in day close | `.eod` handler, deadline class; the codec, simulator and dev tool exist already |
-| discovery primitive | host-side subnet-limited probe for "Find terminals" (owner accept needed) |
-| reader registry add flow | how a terminal (`terminal1`, `terminal2`) is registered as a reader in the till is not confirmed |
-| `receipt_on_terminal` | a setting that changes behaviour needs ECR printing (`06 D1`) first; not shipped |
+| day close | a hook such as `payment.<key>.eod` with its own deadline (a cut can take minutes), a place in the day close for the rows, print and archive |
+| refund wait | a refund needs the customer's card, but `.refund` ends at 30 s. The plugin parks it and reads on at the next try |
+| terminal message | `.status` answers `terminal_message` (a slug); core shows only its three progress words |
+| merchant slip | `merchant_receipt_text` has no field in the contract; core prints `receipt_text` only |
+| satellite refusal | the plugin must never run on a satellite till (ADR-0086, ADR-0237 slice-1 condition) |
+| discovery | a host-side probe limited to the shop's subnet for "Find terminals" (owner's decision, ADR-0237 section 4) |
+| closed refunds | a manager's "Mark as handled" does not reach the plugin, so an open refund stays on file |

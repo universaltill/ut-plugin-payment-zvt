@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"testing"
 	"time"
@@ -28,9 +29,13 @@ type fakeConn struct {
 	// failFrom > 0: the write with this index (0 = the command) and every
 	// later one fails, as on a link that died mid-sequence.
 	failFrom int
+	writeErr error // every write fails with it
 }
 
 func (f *fakeConn) Write(p []byte) error {
+	if f.writeErr != nil {
+		return f.writeErr
+	}
 	if f.failFrom > 0 && len(f.writes) >= f.failFrom {
 		return io.ErrClosedPipe
 	}
@@ -164,7 +169,7 @@ func TestCompletionAckWriteFailureKeepsTheDecision(t *testing.T) {
 	if err != nil || !r.Approved {
 		t.Fatalf("%+v %v", r, err)
 	}
-	if err := c.Status(context.Background()); !errors.Is(err, ErrStaleConn) {
+	if _, _, err := c.Status(context.Background()); !errors.Is(err, ErrStaleConn) {
 		t.Errorf("next command on the dead link: %v, want ErrStaleConn", err)
 	}
 }
@@ -220,11 +225,46 @@ func TestAckThenEOFIsUnknown(t *testing.T) {
 	}
 }
 
-func TestStatusInfoWithoutCompletionStillDecides(t *testing.T) {
-	c, _, _ := newFake(b(ack), b(si00)) // 06 0F never arrives: waits T3 then answers
+// 04 0F is not the end: another one can follow, or a 06 1E. Without the end the
+// caller has to ask the terminal (Repeat Receipt).
+func TestStatusInfoWithoutCompletionIsUnknown(t *testing.T) {
+	c, _, _ := newFake(b(ack), b(si00))
 	r, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999})
-	if err != nil || !r.Approved || !r.NoCompletion {
+	if r != nil || !errors.Is(err, ErrOutcomeUnknown) {
 		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestLastStatusInfoCounts(t *testing.T) {
+	// result 55 decimal (wrong PIN), 100 s later approved
+	c, _, _ := newFake(b(ack), b("040F02 2737"), step{silence: 100 * time.Second}, b(si00), b(cmp))
+	if r, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999}); err != nil || !r.Approved {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestAbortAfterApprovalIsUnknown(t *testing.T) {
+	c, _, _ := newFake(b(ack), b(si00), b("061E0166"))
+	if r, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999}); r != nil || !errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("%+v %v", r, err)
+	}
+	// after a refused card it is a plain refusal
+	c, _, _ = newFake(b(ack), b("040F02 2737"), b("061E0166"))
+	if r, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999}); err != nil || r.Approved || !r.Aborted {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+// The caller can store the result before the acknowledgement makes it final.
+func TestOnInfoRunsBeforeAndAfterTheAcknowledgement(t *testing.T) {
+	c, fc, _ := newFake(b(ack), b(si00), b(cmp))
+	var seen []string
+	c.cfg.OnInfo = func(si *StatusInfo, sent bool) { seen = append(seen, fmt.Sprint(sent, len(fc.writes))) }
+	if _, err := c.Authorise(context.Background(), AuthOpts{Amount: 1999}); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(seen) != "[false 1 true 2]" {
+		t.Fatalf("%v", seen)
 	}
 }
 
@@ -412,5 +452,35 @@ func TestAwaitRefusesConcurrentDrive(t *testing.T) {
 	c.mu.Unlock()
 	if _, err := c.Await(context.Background()); !errors.Is(err, ErrBusy) {
 		t.Errorf("Await while driven: %v", err)
+	}
+}
+
+// A write that broke may have reached the terminal. Only "nothing was written"
+// is a proof that no payment runs.
+func TestABrokenWriteIsUnknown(t *testing.T) {
+	c, fc, _ := newFake()
+	fc.writeErr = io.ErrClosedPipe
+	if _, err := c.Authorise(context.Background(), AuthOpts{Amount: 100}); !errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("broken write: %v", err)
+	}
+	c, fc, _ = newFake()
+	fc.writeErr = ErrNotWritten
+	if _, err := c.Authorise(context.Background(), AuthOpts{Amount: 100}); err == nil || errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("nothing written: %v", err)
+	}
+}
+
+// An approval that waited in the socket longer than the terminal waits for our
+// acknowledgement may already be reversed (2.2.8).
+func TestALateApprovalIsUnknown(t *testing.T) {
+	_, fc, clk := newFake(step{data: []byte{0x04, 0x0F, 0x09, 0x27, 0x00, 0x04, 0, 0, 0, 0, 0x10, 0x00, 0x06, 0x0F, 0x00}})
+	c := Resume(fc, Config{Password: "123456", Clock: clk, T3: 5 * time.Second, T4: 180 * time.Second}, nil, true)
+	if _, err := c.Await(context.Background()); !errors.Is(err, ErrOutcomeUnknown) {
+		t.Fatalf("late approval: %v", err)
+	}
+	_, fc, clk = newFake(step{data: []byte{0x04, 0x0F, 0x09, 0x27, 0x00, 0x04, 0, 0, 0, 0, 0x10, 0x00, 0x06, 0x0F, 0x00}})
+	c = Resume(fc, Config{Password: "123456", Clock: clk, T3: 5 * time.Second, T4: 180 * time.Second}, nil, false)
+	if res, err := c.Await(context.Background()); err != nil || !res.Approved {
+		t.Fatalf("approval read in time: %v %+v", err, res)
 	}
 }

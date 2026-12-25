@@ -1,8 +1,7 @@
 package zvt
 
-// BMP tags (PA00P015 section 3.1). Each is a one-byte tag followed by data
-// whose length is fixed or LLVAR/LLLVAR. Lengths marked UNVERIFIED are not
-// confirmed by the public notes in docs/zvt-spec-notes.md.
+// BMP tags (PA00P015 13.14 chapter 13). Each is a one-byte tag followed by data
+// whose length is fixed or LLVAR/LLLVAR.
 const (
 	BMPTimeout     = 0x01
 	BMPMaxStatus   = 0x02
@@ -11,16 +10,16 @@ const (
 	BMPTLV         = 0x06 // TLV container
 	BMPTrace       = 0x0B // 3-byte BCD
 	BMPTime        = 0x0C // 3 bytes HHMMSS
-	BMPDate        = 0x0D // UNVERIFIED: 2 bytes MMDD (BMP 0D format unconfirmed)
-	BMPExpiry      = 0x0E // UNVERIFIED: 2 bytes YYMM; always dropped
+	BMPDate        = 0x0D // 2 bytes MMDD
+	BMPExpiry      = 0x0E // 2 bytes YYMM; always dropped
 	BMPPaymentType = 0x19
 	BMPPAN         = 0x22 // LLVAR BCD; card data, reduced to last4 immediately
 	BMPResult      = 0x27
 	BMPTerminalID  = 0x29 // 4-byte BCD
-	BMPOrigTrace   = 0x37 // UNVERIFIED: 3-byte BCD
-	BMPAID         = 0x3B // UNVERIFIED: 8 bytes
+	BMPOrigTrace   = 0x37 // 3-byte BCD: a reversal names the trace it reversed
+	BMPAID         = 0x3B // 8 bytes
 	BMPCurrency    = 0x49 // 2-byte BCD
-	BMPSingleAmts  = 0x60 // end-of-day brand split; UNVERIFIED record layout
+	BMPSingleAmts  = 0x60 // end-of-day split by card group (3.1.3)
 	BMPReceiptNo   = 0x87 // 2-byte BCD, wraps at 9999
 	BMPCardType    = 0x8A
 	BMPNetCardType = 0x8C
@@ -48,6 +47,11 @@ var bmpTable = map[byte]bmpSpec{
 	BMPTerminalID: {fixed, 4}, BMPOrigTrace: {fixed, 3}, BMPAID: {fixed, 8},
 	BMPCurrency: {fixed, 2}, BMPSingleAmts: {lllvar, 0}, BMPReceiptNo: {fixed, 2},
 	BMPCardType: {fixed, 1}, BMPNetCardType: {fixed, 1},
+	// Known only so that what follows them is still read. Track data (23, 24,
+	// 2D, 2E) is never looked at.
+	0x05: {fixed, 1}, 0x17: {fixed, 2}, 0x23: {llvar, 0}, 0x24: {lllvar, 0}, 0x2A: {fixed, 15},
+	0x2D: {llvar, 0}, 0x2E: {lllvar, 0}, 0x3A: {fixed, 2}, 0x3C: {lllvar, 0}, 0x3D: {fixed, 3},
+	0x88: {fixed, 3}, 0x8B: {llvar, 0}, 0x9A: {lllvar, 0}, 0xA0: {fixed, 1}, 0xAA: {fixed, 3}, 0xBA: {fixed, 5},
 }
 
 // Field is one decoded bitmap element.

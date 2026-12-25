@@ -1,30 +1,40 @@
 package zvt
 
-// TLV is one tag-length-value element. Tags are one byte, or two bytes when
-// the first byte's low five bits are 1F (1F1F, 1F36, 1F3B, 1F70, ...).
-// UNVERIFIED: the BER-style length (short form, 81 nn, 82 nn nn) is taken
-// from general ZVT practice; PA00P015 13.09 notes only name the tags.
+// TLV is one tag-length-value element (PA00P015 chapter 9). A tag is one byte;
+// when its low five bits are 1F another byte follows, and one more for as long
+// as the top bit of the last byte is set (1F36, 1F8001). Lengths are BER style:
+// one byte, 81 nn or 82 nn nn.
 type TLV struct {
-	Tag   uint16
+	Tag   uint32
 	Value []byte
 }
 
-// Tags this package knows. Value encodings other than the BCD tip amount are
-// UNVERIFIED (see docs/zvt-spec-notes.md).
+// Tags this package knows.
 const (
-	TagReceiptSync     = 0x1F1F // ECR/PT receipt number sync (PA00P015 section 4)
+	TagTextLine        = 0x07
+	TagAttribute       = 0x09
+	TagPrintTexts      = 0x25
+	TagReceiptType     = 0x1F07
+	TagLongTrace       = 0x1F2B // trace numbers above six digits; BMP 0B is then 000000
 	TagTip             = 0x1F36 // tip amount, BCD (13.09)
 	TagTippable        = 0x1F3B // bit 0x01: tippable transaction (13.09)
 	TagPartialApproval = 0x1F70 // ECR can handle partial approval (13.07+)
+	// TagReceiptSync (1F1F) is only named so that a test can prove it is never
+	// sent: it makes a terminal reverse its last payment when the number is one
+	// behind (chapter 4.2), whoever made that payment.
+	TagReceiptSync = 0x1F1F
 )
 
 // EncodeTLV serialises elements back to back.
 func EncodeTLV(in []TLV) ([]byte, error) {
 	var out []byte
 	for _, e := range in {
-		if e.Tag > 0xFF {
+		switch {
+		case e.Tag > 0xFFFF:
+			out = append(out, byte(e.Tag>>16), byte(e.Tag>>8), byte(e.Tag))
+		case e.Tag > 0xFF:
 			out = append(out, byte(e.Tag>>8), byte(e.Tag))
-		} else {
+		default:
 			out = append(out, byte(e.Tag))
 		}
 		switch n := len(e.Value); {
@@ -42,45 +52,41 @@ func EncodeTLV(in []TLV) ([]byte, error) {
 	return out, nil
 }
 
-// ParseTLV parses a complete TLV sequence; anything malformed is an error.
+// ParseTLV parses a TLV sequence. On malformed data it returns what it read up
+// to there together with ErrBadTLV.
 func ParseTLV(b []byte) ([]TLV, error) {
 	var out []TLV
 	for len(b) > 0 {
-		tag := uint16(b[0])
-		i := 1
+		tag, i := uint32(b[0]), 1
 		if b[0]&0x1F == 0x1F {
-			if len(b) < 2 {
-				return nil, ErrBadTLV
+			for {
+				if i >= len(b) || i > 2 {
+					return out, ErrBadTLV
+				}
+				tag = tag<<8 | uint32(b[i])
+				i++
+				if b[i-1]&0x80 == 0 {
+					break
+				}
 			}
-			tag = tag<<8 | uint16(b[1])
-			i = 2
 		}
 		if len(b) <= i {
-			return nil, ErrBadTLV
+			return out, ErrBadTLV
 		}
 		n := int(b[i])
 		i++
 		switch {
-		case n == 0x81:
-			if len(b) < i+1 {
-				return nil, ErrBadTLV
-			}
+		case n == 0x81 && len(b) > i:
 			n = int(b[i])
 			i++
-			if n < 0x80 {
-				return nil, ErrBadTLV
-			}
-		case n == 0x82:
-			if len(b) < i+2 {
-				return nil, ErrBadTLV
-			}
+		case n == 0x82 && len(b) > i+1:
 			n = int(b[i])<<8 | int(b[i+1])
 			i += 2
-		case n > 0x82:
-			return nil, ErrBadTLV
+		case n >= 0x80:
+			return out, ErrBadTLV
 		}
 		if len(b) < i+n {
-			return nil, ErrBadTLV
+			return out, ErrBadTLV
 		}
 		out = append(out, TLV{tag, append([]byte(nil), b[i:i+n]...)})
 		b = b[i+n:]

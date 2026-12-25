@@ -32,8 +32,11 @@ func (e *HostError) Error() string { return fmt.Sprintf("%s: host code %d", e.Op
 
 // KV is plugin storage (storage_get / storage_set). Put reports the host's
 // refusal; callers log it and never ignore it.
+//
+// Get returns "" for a key that does not exist and an error when the host could
+// not read: the two must never be mixed up.
 type KV interface {
-	Get(key string) string
+	Get(key string) (string, error)
 	Put(key string, v []byte) error
 }
 
@@ -54,16 +57,28 @@ type Host struct {
 	Now     func() time.Time
 	Logf    func(format string, args ...any)
 
-	// Gate is the host's payment gate (30 s for a TCP plugin without the
-	// terminal gate seam, design 5.1); Margin is how long before it the
-	// plugin stops reading and answers outcome_unknown. Zero = defaults.
+	// Gate is when the host stops the event unless the payload says otherwise
+	// (30 s; authorize_wait_seconds on a payment). Margin is how long before that
+	// the plugin stops reading. Zero = defaults.
 	Gate   time.Duration
 	Margin time.Duration
+	// LateAfter is how long a socket may lie unread before an approval waiting in
+	// it no longer counts. Zero = 3 s.
+	LateAfter time.Duration
+	// AckGrace: how long after our acknowledgement the terminal's last
+	// transaction may be trusted. Zero = 8 s.
+	AckGrace time.Duration
+	// SettleByLast lets a lost end be decided from the terminal's last
+	// transaction. Never set outside tests until the real-terminal test is done.
+	SettleByLast bool
 }
 
 const (
 	defaultGate   = 30 * time.Second
 	defaultMargin = 5 * time.Second
+	hookGate      = 10 * time.Second // .status, .cancel, .readers
+	maxWait       = 300              // seconds; the contract's upper bound
+	longWait      = time.Minute      // from here on the plugin stops the payment itself before time runs out
 	dialTimeout   = 3 * time.Second
 	probeT3       = 2 * time.Second
 	probeDial     = 1500 * time.Millisecond
@@ -94,6 +109,17 @@ func (h Host) gate() (gate, margin time.Duration) {
 	return
 }
 
+// times returns when the host stops this event and the context the plugin stops
+// reading by. wait is authorize_wait_seconds (0 = not told: 30 s).
+func (h Host) times(wait int64) (end time.Time, ctx clockCtx) {
+	gate, margin := h.gate()
+	if wait > 0 {
+		gate = time.Duration(min(wait, maxWait)) * time.Second
+	}
+	end = h.now().Add(gate)
+	return end, clockCtx{deadline: end.Add(-margin), now: h.now}
+}
+
 type clock struct{ h Host }
 
 func (c clock) Now() time.Time { return c.h.now() }
@@ -109,7 +135,14 @@ type handleConn struct {
 	handle int32
 }
 
-func (c handleConn) Write(p []byte) error { return c.h.TCP.Write(c.handle, p) }
+func (c handleConn) Write(p []byte) error {
+	err := c.h.TCP.Write(c.handle, p)
+	var he *HostError
+	if errors.As(err, &he) && (he.Code == CodeDenied || he.Code == CodeNotFound) {
+		return fmt.Errorf("%w: %w", zvt.ErrNotWritten, err) // the host refused before touching the socket
+	}
+	return err
+}
 
 func (c handleConn) Read(buf []byte, timeout time.Duration) (int, error) {
 	start := c.h.now()
@@ -121,7 +154,12 @@ func (c handleConn) Read(buf []byte, timeout time.Duration) (int, error) {
 	if errors.As(err, &he) {
 		switch he.Code {
 		case CodeInternal:
-			if c.h.now().Sub(start) >= timeout-timeout/5 {
+			// A clock set back during the read (elapsed below zero) cannot tell a
+			// timeout from a broken link: taken as a timeout, a broken link fails
+			// the next read at once. (Go's time.Now also carries a monotonic
+			// reading, which the wasip1 runtime takes from the WASI monotonic
+			// clock; that the till's runtime keeps it monotonic is unverified.)
+			if d := c.h.now().Sub(start); d < 0 || d >= timeout-timeout/5 {
 				return 0, zvt.ErrTimeout
 			}
 			return 0, io.EOF

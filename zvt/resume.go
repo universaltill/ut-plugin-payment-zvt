@@ -1,18 +1,43 @@
 package zvt
 
-// Resume attaches a new Client to a connection on which an earlier Client
-// left an accepted payment unresolved (ErrOutcomeUnknown with Pending true).
-// The wasm plugin needs this: every host event is a fresh module instance, so
-// the Client of the event that was cut at the payment gate is gone while the
-// host still holds the socket. The returned client is in the pending state;
-// call Await to keep reading the terminal's answer.
+// Resume attaches a new Client to a connection on which an earlier Client left
+// an accepted payment unresolved (ErrOutcomeUnknown with Pending true). The wasm
+// plugin needs this: every host event is a fresh module instance, so the Client
+// of the event that ended is gone while the host still holds the socket. prior
+// is the 04 0F the earlier client had already read, nil if none. Call Await to
+// go on reading.
 //
-// UNVERIFIED: bytes the host had already read from the socket when the first
-// instance was cut are lost, so a resumed read may start mid-sequence. The
-// decoder skips garbage and the terminal's 04 0F carries the decision data;
-// if it was lost the result stays outcome_unknown.
-func Resume(conn Conn, cfg Config) *Client {
+// late: the connection was left unread longer than a terminal waits for an
+// acknowledgement. An approval that was already waiting in it is then no proof:
+// the terminal got no answer in time and must reverse (2.2.8), so it ends as
+// ErrOutcomeUnknown unless the terminal sends the result again.
+//
+// Only a connection whose Client was Clean when it stopped may be resumed:
+// otherwise the read would start in the middle of a message.
+func Resume(conn Conn, cfg Config, prior *StatusInfo, late bool) *Client {
 	c := NewClient(conn, cfg)
-	c.cur = &txn{kind: kindPayment, acked: true, t4: c.cfg.T4, skipBase: c.dec.Skipped()}
+	c.cur = &txn{kind: kindPayment, acked: true, t4: c.cfg.T4, info: prior, skipBase: c.dec.Skipped()}
+	c.backlog = late
 	return c
+}
+
+// Clean reports that no half message is left in the reader.
+func (c *Client) Clean() bool { return len(c.queue) == 0 && c.dec.Pending() == 0 && c.dec.skip == 0 }
+
+// Accepted reports that the terminal acknowledged the running command.
+func (c *Client) Accepted() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cur != nil && c.cur.acked
+}
+
+// Pending04F returns the result the terminal already reported in a transaction
+// that has not ended yet.
+func (c *Client) Pending04F() *StatusInfo {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cur == nil {
+		return nil
+	}
+	return c.cur.info
 }
