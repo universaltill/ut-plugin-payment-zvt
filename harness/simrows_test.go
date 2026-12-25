@@ -255,13 +255,13 @@ func TestRowPandaAsIs(t *testing.T) {
 	a := h.authorize("a1-sale", 1234)
 	row(t, "A1 Kotlin simulator as published (it waits 5 s after its own 80 00), T3 = 5 s", "authorize 1234",
 		fmt.Sprintf("06 00 x%d, 06 01 x%d", r.count("06 00"), r.count("06 01")), ans(a),
-		a.str("outcome") == "declined" && a.str("decline_code") != "outcome_unknown" && r.count("06 01") == 0,
-		"login not finished inside T3: refused before any payment command")
+		a.str("outcome") == "approved" && r.count("06 01") == 1 && a.str("terminal_id") == "29001234",
+		"approved once: after the terminal's 80 00 the login waits T4, not T3 (PA00P016 5.2.5, 5.2.6; 0.2.0 refused it)")
 	h.set("t3_seconds", 10)
 	h.sync()
 	b := h.authorize("a1-sale2", 1234)
 	row(t, "A1b the same with the setting t3_seconds = 10", "authorize 1234", fmt.Sprintf("06 00 x%d, 06 01 x%d", r.count("06 00"), r.count("06 01")), ans(b),
-		b.str("outcome") == "approved" && r.count("06 01") == 1 && b.str("terminal_id") == "29001234", "approved once after a 5 s login")
+		b.str("outcome") == "approved" && r.count("06 01") == 2 && b.str("terminal_id") == "29001234", "approved once more after a 5 s login")
 }
 
 func pandaFast(r *replay) { r.ackTimeout = 300 * time.Millisecond }
