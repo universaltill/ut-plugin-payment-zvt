@@ -36,7 +36,7 @@ func TestScriptWithholdsTheAcknowledgement(t *testing.T) {
 	if !strings.Contains(s, "<- 04 0F") || !strings.Contains(s, "not acknowledged") || !strings.Contains(s, "ask 05 01") {
 		t.Fatalf("output:\n%s", s)
 	}
-	if strings.Contains(s, "-> 80 00 00 (for 04 0F)") {
+	if strings.Contains(s, "-> 80 00 len 0 (for 04 0F)") {
 		t.Fatalf("acknowledged the 04 0F:\n%s", s)
 	}
 	if sales := term.Sales(); len(sales) != 1 || !sales[0].Reversed {
@@ -52,7 +52,7 @@ func TestScriptClosesAfterTheResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := out.String()
-	if !strings.Contains(s, "-> 80 00 00 (for 04 0F)") || !strings.Contains(s, "closed") || strings.Contains(s, "<- 06 0F") {
+	if !strings.Contains(s, "-> 06 01 len 10: 04 00 00 00 00 01 00 49 09 78 (payment)") || !strings.Contains(s, "-> 80 00 len 0 (for 04 0F)") || !strings.Contains(s, "closed") || strings.Contains(s, "<- 06 0F") {
 		t.Fatalf("output:\n%s", s)
 	}
 	time.Sleep(300 * time.Millisecond)

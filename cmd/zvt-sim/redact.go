@@ -3,8 +3,11 @@ package main
 // redacted prints a terminal message without card data, for the scripted ECR
 // that runs against real terminals. Fields that carry the card number, track
 // data or chip data (22, 23, 24, 2D, 2E, A7, AF; PA00P015 13.14 chapter 13)
-// are dropped, receipt lines are printed with every digit masked, and what
-// cannot be walked is not printed at all.
+// are dropped, receipt lines and additional text (3C) are printed with every
+// digit masked, any other field holding a run of 8 or more digits is masked
+// unless it is a known plain number (amount, trace, date, terminal id...), and
+// what cannot be walked is not printed at all. What the tool sends is printed
+// without the terminal password.
 
 import (
 	"fmt"
@@ -15,6 +18,13 @@ import (
 
 // cardFields are dropped before printing.
 var cardFields = map[byte]bool{0x22: true, 0x23: true, 0x24: true, 0x2D: true, 0x2E: true, 0xA7: true, 0xAF: true}
+
+// plainFields are fixed-length numbers that are no card data and that the
+// real-terminal tests read (13.14 chapter 13): amount, trace, time, date,
+// terminal id, original trace, currency, receipt number, turnover number,
+// card type. Every other field is masked when it holds a run of digits.
+var plainFields = map[byte]bool{0x04: true, 0x0B: true, 0x0C: true, 0x0D: true, 0x29: true, 0x37: true,
+	0x49: true, 0x87: true, 0x88: true, 0x8A: true, 0x19: true, 0x27: true}
 
 // extraVar are card fields the codec does not walk: chip data EF_ID (A7,
 // LL-Var) and EF_Info (AF, LLL-Var), 13.14 chapter 13 list of BMPs.
@@ -37,7 +47,41 @@ func redacted(a zvt.APDU) string {
 			return head + fmt.Sprintf(": %02X", d[0])
 		}
 		return head + fmt.Sprintf(": %02X ", d[0]) + walkBMPs(d[1:], false)
-	case a.Class == 0x80 || a.Class == 0x84:
+	case (a.Class == 0x80 || a.Class == 0x84) && !digitRun(d):
+		return head + fmt.Sprintf(": % X", d)
+	}
+	return head + fmt.Sprintf(" [%d bytes hidden]", len(d))
+}
+
+// withPassword are the commands this repo builds that start with the 3-byte
+// terminal password (BuildRegistration, BuildRefund, BuildReversal,
+// BuildEndOfDay, BuildTurnoverTotals, BuildRepeatReceipt).
+var withPassword = map[[2]byte]bool{{0x06, 0x00}: true, {0x06, 0x31}: true, {0x06, 0x30}: true,
+	{0x06, 0x50}: true, {0x06, 0x10}: true, {0x06, 0x20}: true}
+
+// sentRedacted prints what the tool sends without the terminal password; the
+// fields after it are walked like a terminal's.
+func sentRedacted(a zvt.APDU) string {
+	head := fmt.Sprintf("%02X %02X len %d", a.Class, a.Instr, len(a.Data))
+	d := a.Data
+	switch {
+	case len(d) == 0:
+		return head
+	case withPassword[[2]byte{a.Class, a.Instr}]:
+		if len(d) < 3 {
+			return head + fmt.Sprintf(" [%d bytes hidden]", len(d))
+		}
+		rest := d[3:]
+		if a.Class == 0x06 && a.Instr == 0x00 && len(rest) > 0 { // config byte, then BMPs or the currency
+			return head + fmt.Sprintf(": [password hidden] config %02X [%d bytes hidden]", rest[0], len(rest)-1)
+		}
+		if len(rest) == 0 {
+			return head + ": [password hidden]"
+		}
+		return head + ": [password hidden] " + walkBMPs(rest, false)
+	case a.Class == 0x06 && a.Instr == 0x01:
+		return head + ": " + walkBMPs(d, false)
+	case a.Class == 0x80 && !digitRun(d):
 		return head + fmt.Sprintf(": % X", d)
 	}
 	return head + fmt.Sprintf(" [%d bytes hidden]", len(d))
@@ -53,6 +97,10 @@ func walkBMPs(b []byte, text bool) string {
 				out = append(out, fmt.Sprintf("%02X [dropped %d bytes]", f.Tag, len(f.Value)))
 			case f.Tag == zvt.BMPTLV:
 				out = append(out, "06 {"+walkTLV(f.Value, text)+"}")
+			case f.Tag == 0x3C: // additional text (LLL-Var)
+				out = append(out, fmt.Sprintf("3C %q", maskDigits(string(f.Value))))
+			case !plainFields[f.Tag] && digitRun(f.Value):
+				out = append(out, fmt.Sprintf("%02X [masked %d bytes]", f.Tag, len(f.Value)))
 			default:
 				out = append(out, fmt.Sprintf("%02X % X", f.Tag, f.Value))
 			}

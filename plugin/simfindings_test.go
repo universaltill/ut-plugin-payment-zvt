@@ -41,10 +41,11 @@ func TestACancelAfterTheApprovalSendsNoStop(t *testing.T) {
 	}
 }
 
-// Finding 3: the till core does not cap a refund of a single card leg at what
-// is left (universal-till internal/pages/refund_page.go: money is checked only
-// with two or more legs). The plugin refuses a refund that would pay back more
-// than the leg took, counting refunds it already sent or may have sent.
+// Finding 3: the till core's refund page caps a refund at what the leg has left
+// (refund.error.payment_exhausted, ut-docs#7591); this event comes straight to
+// the plugin, as the simulator test sent it. The plugin refuses a refund that
+// would pay back more than the leg took, counting refunds it already sent or
+// may have sent.
 func TestARefundCannotPayBackMoreThanIsLeft(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.Approved})
 	ref := sold(t, r, "s1", 1000)

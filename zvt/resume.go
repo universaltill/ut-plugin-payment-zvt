@@ -22,6 +22,17 @@ func Resume(conn Conn, cfg Config, prior *StatusInfo, late bool) *Client {
 	return c
 }
 
+// NoStop makes Abort refuse for the running transaction, as after an
+// acknowledged approval. For a resumed link whose stored approving 04 0F may
+// have been acknowledged without that being saved.
+func (c *Client) NoStop() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cur != nil {
+		c.cur.approved = true
+	}
+}
+
 // Clean reports that no half message is left in the reader.
 func (c *Client) Clean() bool { return len(c.queue) == 0 && c.dec.Pending() == 0 && c.dec.skip == 0 }
 
