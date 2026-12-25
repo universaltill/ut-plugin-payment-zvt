@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/universaltill/ut-plugin-payment-zvt/zvt"
@@ -140,6 +141,9 @@ func (h Host) refund(ev event) Result {
 	if dc != "" {
 		return no(dc)
 	}
+	if dc := h.overRefund(rec, legs); dc != "" {
+		return no(dc)
+	}
 	num, dc := resolveCurrency(h.setting("currency"), p.Currency)
 	if dc != "" {
 		return no(dc)
@@ -179,6 +183,53 @@ func (h Host) refund(ev event) Result {
 		}
 	}
 	return approved(p.Amount, cur, approvedCard{Ref: legs[0].Ref}, receipts)
+}
+
+// overRefund refuses a new leg that would pay back more than its payment took.
+// The till core checks money only when a refund has two or more legs
+// (universal-till internal/pages/refund_page.go), so a single card leg reaches
+// the plugin unchecked. Refunds already paid back or possibly paid back
+// (sending) count; a leg whose total the core did not send is not capped.
+func (h Host) overRefund(rec refundRec, legs []planLeg) string {
+	for _, l := range legs {
+		if l.Total <= 0 || firstOf(rec.Legs, func(r legRec) bool { return r.Ref == l.Ref && r.Amount == l.Amount }) >= 0 {
+			continue
+		}
+		back, err := h.paidBack(l.Ref)
+		if err != nil {
+			h.logf("zvt: the refund records cannot be read: %v", err)
+			return declineRefundStorage
+		}
+		if back+l.Amount > l.Total {
+			h.logf("zvt: refund refused: %d back already, %d asked, the payment took %d", back, l.Amount, l.Total)
+			return declineInvalidRefund // the contract's "not sent: not possible" (ut-docs PR 8775)
+		}
+	}
+	return ""
+}
+
+// paidBack sums the refund legs of ref that were paid back or may have been,
+// in every refund record.
+func (h Host) paidBack(ref string) (int64, error) {
+	keys := []string{oldRefundsKey}
+	for i := 0; i < refundBuckets; i++ {
+		keys = append(keys, "refunds."+strconv.Itoa(i))
+	}
+	var sum int64
+	for _, k := range keys {
+		var l []refundRec
+		if err := h.get(k, &l); err != nil {
+			return 0, err
+		}
+		for _, r := range l {
+			for _, g := range r.Legs {
+				if g.Ref == ref && (g.State == legDone || g.State == legSending) {
+					sum += g.Amount
+				}
+			}
+		}
+	}
+	return sum, nil
 }
 
 // refundCode maps an ending to the codes the contract lists as a refusal of a
@@ -227,7 +278,7 @@ func (h Host) refundLeg(ctx clockCtx, end time.Time, rec *refundRec, at int, l p
 		op = rec.Legs[at].Op
 	}
 	j := &job{op: op, t: t, owner: fmt.Sprintf("refund:%s:%s:%d", rec.ID, l.Ref, l.Amount), lease: ls, end: end}
-	j.save = func() error { return h.putLeg(rec, legRec{Ref: l.Ref, Amount: l.Amount, State: legSending, Op: j.op}) }
+	j.save = h.legSaveOf(rec, l, j)
 	var e ending
 	if at >= 0 {
 		e = h.goOn(ctx, j, cfg)
@@ -254,6 +305,26 @@ func (h Host) refundLeg(ctx clockCtx, end time.Time, rec *refundRec, at int, l p
 		h.logf("zvt: could not update the refund record: %v", err)
 	}
 	return e
+}
+
+// legSaveOf puts a leg on file as sending. The first write refuses when another
+// call of the same id changed the record since this one read it: it could
+// replace a leg that was paid back with "sending" (review of 988aaa5, item 1).
+func (h Host) legSaveOf(rec *refundRec, l planLeg, j *job) func() error {
+	first := true
+	return func() error {
+		if first {
+			first = false
+			cur, found, err := h.findRefund(rec.ID)
+			if err != nil {
+				return err
+			}
+			if found && cur.At != rec.At {
+				return errFinished
+			}
+		}
+		return h.putLeg(rec, legRec{Ref: l.Ref, Amount: l.Amount, State: legSending, Op: j.op})
+	}
 }
 
 // putLeg replaces one leg of rec (an empty State removes it) and stores rec. rec

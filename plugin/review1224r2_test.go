@@ -32,10 +32,14 @@ func TestTwoCallsOfOneRequestChargeOnceThroughARenewal(t *testing.T) {
 
 // wait blocks until c is closed, or 5 s: a gate the other call never opens
 // (it was refused earlier) must not hang the test.
-func wait(c chan struct{}) {
+// wait holds a gate until c is closed. A gate that is never reached fails the
+// test: the interleaving it was written for did not happen.
+func wait(t *testing.T, c chan struct{}) {
+	t.Helper()
 	select {
 	case <-c:
 	case <-time.After(5 * time.Second):
+		t.Errorf("a gate waited 5 s for a step that never came: the interleaving under test did not happen")
 	}
 }
 
@@ -52,11 +56,11 @@ func twoCallsThroughARenewal(t *testing.T) {
 	ka.onGet = func(k string, n int) {
 		switch {
 		case k == "lease.1" && n == 1:
-			o1.Do(func() { wait(bLeased) })
+			o1.Do(func() { wait(t, bLeased) })
 		case k == key && n == 2: // A looks for the record after it reserved: none yet
 			o2.Do(func() { aAfterFind = true; close(aFound) })
 		case aAfterFind && k == "handle.0": // A is about to connect: wait until B looked again
-			o3.Do(func() { wait(bChecked); offA.Store(int64(4 * time.Second)) })
+			o3.Do(func() { wait(t, bChecked); offA.Store(int64(4 * time.Second)) })
 		}
 	}
 	kb.onGet = func(k string, n int) {
@@ -64,7 +68,7 @@ func twoCallsThroughARenewal(t *testing.T) {
 		case k == "lease.1" && n == 2: // B read back its reservation
 			o4.Do(func() { close(bLeased) })
 		case k == key && n == 2: // B looks for the record once A reserved and looked too
-			wait(aFound)
+			wait(t, aFound)
 			offB.Store(int64(4 * time.Second)) // B's login takes 4 s: it renews
 		case k == "lease.1" && n == 3: // B looks right before sending
 			o5.Do(func() { close(bChecked) })

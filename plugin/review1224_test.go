@@ -156,7 +156,7 @@ func twoCallsChargeOnce(t *testing.T) {
 		leaseGetsA++
 		switch leaseGetsA {
 		case 1: // free. Wait until B holds the lease.
-			onceA.Do(func() { close(aRead); wait(bLeased) })
+			onceA.Do(func() { close(aRead); wait(t, bLeased) })
 		case 2: // read back of A's own write
 			onceA2.Do(func() { close(aLeased) })
 		}
@@ -171,7 +171,7 @@ func twoCallsChargeOnce(t *testing.T) {
 			return
 		}
 		if afterLeaseB && key == attemptsKey(1, "s1") {
-			onceB2.Do(func() { wait(aLeased) })
+			onceB2.Do(func() { wait(t, aLeased) })
 		}
 	}
 	raw, _ := json.Marshal(map[string]any{"id": "s1", "type": "payment.zvt.authorize", "payload": map[string]any{"amount": 1000, "currency": "eur"}})
@@ -180,7 +180,7 @@ func twoCallsChargeOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() { defer wg.Done(); Handle(ha, raw) }()
-	wait(aRead)
+	wait(t, aRead)
 	go func() { defer wg.Done(); Handle(hb, raw) }()
 	wg.Wait()
 	if n := r.terms[0].AuthRequests(); n > 1 {
@@ -519,7 +519,7 @@ func TestACallThatLostTheTerminalKeepsTheRecord(t *testing.T) {
 	ka.onGet = func(k string, n int) {
 		switch {
 		case k == "lease.1" && n == 1:
-			o1.Do(func() { close(aRead); wait(bLeased) }) // A found it free; B reserves now
+			o1.Do(func() { close(aRead); wait(t, bLeased) }) // A found it free; B reserves now
 		case k == key && n == 2: // A's look for the record after it reserved
 			o2.Do(func() { close(aChecked) })
 		}
@@ -529,9 +529,9 @@ func TestACallThatLostTheTerminalKeepsTheRecord(t *testing.T) {
 		case k == "lease.1" && n == 2: // B read back its reservation
 			o3.Do(func() { close(bLeased) })
 		case k == key && n == 2:
-			wait(aChecked)
+			wait(t, aChecked)
 		case k == "lease.1" && n == 3: // B's look right before sending
-			o4.Do(func() { wait(aDone) })
+			o4.Do(func() { wait(t, aDone) })
 		}
 	}
 	raw, _ := json.Marshal(map[string]any{"id": "s1", "type": "payment.zvt.authorize", "payload": map[string]any{"amount": 1000, "currency": "eur"}})
@@ -542,7 +542,7 @@ func TestACallThatLostTheTerminalKeepsTheRecord(t *testing.T) {
 	// A starts first and reads the lease before B exists: on a slow runner B
 	// could otherwise reserve first, A would be refused and B wait forever.
 	go func() { defer wg.Done(); Handle(ha, raw); close(aDone) }()
-	wait(aRead)
+	wait(t, aRead)
 	go func() { defer wg.Done(); Handle(hb, raw) }()
 	wg.Wait()
 	wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")

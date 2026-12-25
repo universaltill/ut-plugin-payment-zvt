@@ -40,6 +40,7 @@ type job struct {
 	abortAt time.Time // ask the terminal to stop then; zero = never
 
 	asked     string // why 06 B0 was sent: "cancel" or "time"
+	noStop    bool   // the terminal approved and has our acknowledgement: never ask it to stop
 	askedAt   time.Time
 	checkedAt time.Time
 }
@@ -75,6 +76,9 @@ func (h Host) clientConfig(j *job, cfg zvt.Config) zvt.Config {
 		if j.lease != nil && j.lease.Phase == phaseNotOnMachine {
 			h.progress(j.op.Slot, j.lease, phaseOnMachine, j.lease.Text)
 		}
+		if j.noStop {
+			return
+		}
 		now := h.now()
 		switch {
 		case !j.abortAt.IsZero() && !now.Before(j.abortAt):
@@ -92,12 +96,19 @@ func (h Host) clientConfig(j *job, cfg zvt.Config) zvt.Config {
 			j.asked = "cancel"
 		}
 		j.askedAt = now
-		h.logf("zvt: asking %s to stop (%s)", j.t.ReaderID(), j.asked)
+		if err := c.Abort(); errors.Is(err, zvt.ErrApproved) {
+			// The terminal approved and has our acknowledgement: a stop is not
+			// sent (2.24 does not say what it would undo). The wait goes on.
+			h.logf("zvt: %s approved already; no stop is sent (%s)", j.t.ReaderID(), j.asked)
+			j.asked, j.noStop = "", true // nothing was asked: the end must not be read as a stop
+			return
+		} else if err != nil {
+			h.logf("zvt: the stop request was not sent: %v", err)
+			return
+		}
+		h.logf("zvt: asked %s to stop (%s)", j.t.ReaderID(), j.asked)
 		if j.lease != nil {
 			h.progress(j.op.Slot, j.lease, phaseCancelling, j.lease.Text)
-		}
-		if err := c.Abort(); err != nil {
-			h.logf("zvt: the stop request was not sent: %v", err)
 		}
 	}
 	return cfg
@@ -118,6 +129,15 @@ func (h Host) start(ctx context.Context, j *job, cfg zvt.Config, send func(*zvt.
 	}
 	if ctx.Err() != nil {
 		return stop(declineNoTime)
+	}
+	// A call that has already lost the reservation writes nothing: its first
+	// write could replace the winner's record (review of 988aaa5, item 2).
+	if j.lease != nil {
+		if cur, _ := h.running(j.op.Slot); cur.Token != j.lease.Token {
+			h.logf("zvt: not sent and nothing written, %s is reserved by another call", j.t.ReaderID())
+			h.closeHandle(handle)
+			return ending{}
+		}
 	}
 	j.op.Addr, j.op.Handle, j.op.State, j.op.At, j.op.Print = j.t.Addr(), handle, statePending, h.unixNow(), printing
 	if err := j.save(); errors.Is(err, errFinished) {
