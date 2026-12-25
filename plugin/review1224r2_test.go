@@ -5,6 +5,7 @@ package plugin
 // plugin must do instead.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/universaltill/ut-plugin-payment-zvt/sim"
+	"github.com/universaltill/ut-plugin-payment-zvt/zvt"
 )
 
 // H2. Two calls of one request id reserve in the same instant, and the login on
@@ -303,4 +305,26 @@ func TestARenewedReservationHoldsThroughClockSteps(t *testing.T) {
 	r.host.beat(1, mine)
 	at(-time.Hour + 30*time.Second) // second step back, 10 s
 	alive("after a second step back")
+}
+
+// A call whose first write comes after another call of the same request id
+// already finished the payment leaves the approval on file, sends nothing and
+// answers unknown. (CI of f033764: the losing call's pending record could
+// replace the winner's approval, and a repeat said unknown for a paid sale.)
+func TestTheFirstWriteNeverReplacesAnApproval(t *testing.T) {
+	r := newRig(t, sim.Config{Outcome: sim.Approved})
+	wantApproved(t, r.authorize("s1", 1000))
+	j := r.host.saleJob(&attempt{ID: "s1", Slot: 1, Amount: 1000}, r.host.terminalAt(1), nil, time.Now().Add(time.Minute))
+	j.save = r.host.firstSaveOf(j)
+	e := r.host.start(context.Background(), j, zvt.Config{Password: "987654", Currency: 978}, func(*zvt.Client) (*zvt.Result, error) {
+		t.Fatal("sent")
+		return nil, nil
+	})
+	if e.kind != endUnknown {
+		t.Fatalf("ending %+v", e)
+	}
+	wantApproved(t, r.authorize("s1", 1000))
+	if n := r.terms[0].AuthRequests(); n != 1 {
+		t.Fatalf("%d payment commands", n)
+	}
 }

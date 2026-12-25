@@ -133,7 +133,15 @@ func (g *gateKV) Get(key string) (string, error) {
 
 // M1. Two events with the same request id reserve the terminal in the same
 // instant: read, read, write, read back, write, read back.
+//
+// The order of the writes depends on the scheduler, so it runs fifty times.
 func TestTwoCallsOfOneRequestChargeOnce(t *testing.T) {
+	for i := 0; i < 50; i++ {
+		t.Run(fmt.Sprint(i), twoCallsChargeOnce)
+	}
+}
+
+func twoCallsChargeOnce(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.Approved})
 	r.host.Gate, r.host.Margin = 5*time.Second, 600*time.Millisecond
 	aRead, bLeased, aLeased := make(chan struct{}), make(chan struct{}), make(chan struct{})
@@ -148,7 +156,7 @@ func TestTwoCallsOfOneRequestChargeOnce(t *testing.T) {
 		leaseGetsA++
 		switch leaseGetsA {
 		case 1: // free. Wait until B holds the lease.
-			onceA.Do(func() { close(aRead); <-bLeased })
+			onceA.Do(func() { close(aRead); wait(bLeased) })
 		case 2: // read back of A's own write
 			onceA2.Do(func() { close(aLeased) })
 		}
@@ -163,7 +171,7 @@ func TestTwoCallsOfOneRequestChargeOnce(t *testing.T) {
 			return
 		}
 		if afterLeaseB && key == attemptsKey(1, "s1") {
-			onceB2.Do(func() { <-aLeased })
+			onceB2.Do(func() { wait(aLeased) })
 		}
 	}
 	raw, _ := json.Marshal(map[string]any{"id": "s1", "type": "payment.zvt.authorize", "payload": map[string]any{"amount": 1000, "currency": "eur"}})
@@ -172,14 +180,22 @@ func TestTwoCallsOfOneRequestChargeOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() { defer wg.Done(); Handle(ha, raw) }()
-	<-aRead
+	wait(aRead)
 	go func() { defer wg.Done(); Handle(hb, raw) }()
 	wg.Wait()
 	if n := r.terms[0].AuthRequests(); n > 1 {
 		t.Fatalf("one request id, %d payment commands on the terminal", n)
 	}
+	// The sale was booked once: a repeat says approved, or, when the losing call's
+	// first write fell between the winner's read and write of the same record
+	// (no compare-and-set in storage), unknown. Never declined, never sent again.
 	if n, _ := r.terms[0].OpenTotal(); n == 1 {
-		wantApproved(t, r.authorize("s1", 1000)) // the record of the one that ran is intact
+		if a := r.authorize("s1", 1000); a.str("outcome") != "approved" && a.str("decline_code") != "outcome_unknown" {
+			t.Fatalf("the sale was booked, a repeat says %s\n%s", a.Raw, r.logText())
+		}
+		if n := r.terms[0].AuthRequests(); n != 1 {
+			t.Fatalf("a repeat was sent again (%d)", n)
+		}
 	}
 }
 
@@ -495,7 +511,7 @@ func TestAFinishedRefundIsRememberedForADay(t *testing.T) {
 func TestACallThatLostTheTerminalKeepsTheRecord(t *testing.T) {
 	r := newRig(t, sim.Config{Outcome: sim.LostStatus})
 	r.host.Gate, r.host.Margin = 5*time.Second, 600*time.Millisecond
-	bLeased, aChecked, aDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	aRead, bLeased, aChecked, aDone := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var o1, o2, o3, o4 sync.Once
 	key := attemptsKey(1, "s1")
 	ka := &gateKV{KV: r.kv, gets: map[string]int{}}
@@ -503,7 +519,7 @@ func TestACallThatLostTheTerminalKeepsTheRecord(t *testing.T) {
 	ka.onGet = func(k string, n int) {
 		switch {
 		case k == "lease.1" && n == 1:
-			o1.Do(func() { <-bLeased })
+			o1.Do(func() { close(aRead); wait(bLeased) }) // A found it free; B reserves now
 		case k == key && n == 2: // A's look for the record after it reserved
 			o2.Do(func() { close(aChecked) })
 		}
@@ -513,9 +529,9 @@ func TestACallThatLostTheTerminalKeepsTheRecord(t *testing.T) {
 		case k == "lease.1" && n == 2: // B read back its reservation
 			o3.Do(func() { close(bLeased) })
 		case k == key && n == 2:
-			<-aChecked
+			wait(aChecked)
 		case k == "lease.1" && n == 3: // B's look right before sending
-			o4.Do(func() { <-aDone })
+			o4.Do(func() { wait(aDone) })
 		}
 	}
 	raw, _ := json.Marshal(map[string]any{"id": "s1", "type": "payment.zvt.authorize", "payload": map[string]any{"amount": 1000, "currency": "eur"}})
@@ -523,8 +539,11 @@ func TestACallThatLostTheTerminalKeepsTheRecord(t *testing.T) {
 	ha.KV, hb.KV = ka, kb
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() { defer wg.Done(); Handle(hb, raw) }()
+	// A starts first and reads the lease before B exists: on a slow runner B
+	// could otherwise reserve first, A would be refused and B wait forever.
 	go func() { defer wg.Done(); Handle(ha, raw); close(aDone) }()
+	wait(aRead)
+	go func() { defer wg.Done(); Handle(hb, raw) }()
 	wg.Wait()
 	wantDecline(t, r.authorize("s1", 1000), "outcome_unknown")
 	if n := r.terms[0].AuthRequests(); n != 1 {

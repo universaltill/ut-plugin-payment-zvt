@@ -25,7 +25,8 @@ A payment, a refund leg and a reversal all go through `start`, `goOn`, `finish`,
    answers `outcome_unknown` and leaves the record on file: it may belong to the winner of the same request id. What remains is the gap between
    one renewal's read and its write (microseconds), inside which the other call would have to reserve, log in and put its record on file.
 2. Connect and register. Nothing sent so far can move money, so every failure is a plain "not sent".
-3. Put the command on file **and read it back**. If that fails nothing is sent.
+3. Put the command on file **and read it back**. If that fails nothing is sent. The first write of a new sale never replaces an approved
+   record of the same request id (another call finished it meanwhile): it sends nothing and answers `outcome_unknown`.
 4. Send. Acknowledge every terminal message. A `04 0F` is stored before it is acknowledged, because the acknowledgement makes the payment final.
 5. The end is one of four: paid, refused, not sent, **unknown**. Unknown is the default of the type; nothing falls into "refused" by accident.
 

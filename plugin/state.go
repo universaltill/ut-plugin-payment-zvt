@@ -213,7 +213,16 @@ func (h Host) findAttempt(id string) (a attempt, found, complete bool, err error
 // putAttempt stores a payment (newest last). Only an approved record older than
 // keepAge makes room; a pending or unknown one is kept until it is decided,
 // however old. When there is no room the new one is refused, and nothing is sent.
-func (h Host) putAttempt(a attempt) error {
+func (h Host) putAttempt(a attempt) error { return h.putAttemptOver(a, true) }
+
+// errFinished: the record on file for this id is already approved.
+var errFinished = errors.New("another call already finished this payment")
+
+// putAttemptOver with overApproved false refuses (errFinished) to replace an
+// approved record of the same id: two calls of one request id may both reach
+// their first write, and the loser's pending record must not hide the
+// winner's approval. (No compare-and-set: the gap is this read and write.)
+func (h Host) putAttemptOver(a attempt, overApproved bool) error {
 	if a.ID == "" {
 		return errStorage
 	}
@@ -224,6 +233,9 @@ func (h Host) putAttempt(a attempt) error {
 	}
 	list := make([]attempt, 0, len(l.List)+1)
 	for _, o := range l.List {
+		if o.ID == a.ID && o.State == stateApproved && !overApproved {
+			return errFinished
+		}
 		if o.ID != a.ID {
 			list = append(list, o)
 		}

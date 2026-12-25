@@ -112,6 +112,7 @@ func (h Host) newSale(ctx clockCtx, end time.Time, ev event) saleEnd {
 		return notSent(declineStorage)
 	}
 	j := h.saleJob(&attempt{ID: ev.ID, Slot: t.Slot, Amount: p.Amount}, t, ls, end)
+	j.save = h.firstSaveOf(j)
 	e := h.start(ctx, j, h.config(num, pw), func(c *zvt.Client) (*zvt.Result, error) {
 		return c.Authorise(ctx, zvt.AuthOpts{Amount: p.Amount, Currency: num})
 	})
@@ -125,6 +126,19 @@ func (h Host) saleJob(a *attempt, t terminal, ls *lease, end time.Time) *job {
 		j.abortAt = end.Add(-abortGrace - defaultMargin)
 	}
 	return j
+}
+
+// firstSaveOf is the save of a new sale: its first write never replaces an
+// approval that another call of the same request id put on file meanwhile.
+func (h Host) firstSaveOf(j *job) func() error {
+	first := true
+	return func() error {
+		if first {
+			first = false
+			return h.putAttemptOver(*j.op, false)
+		}
+		return h.putAttempt(*j.op)
+	}
 }
 
 // goOnSale answers a payment that is on file. It never sends another one.

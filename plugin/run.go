@@ -120,7 +120,13 @@ func (h Host) start(ctx context.Context, j *job, cfg zvt.Config, send func(*zvt.
 		return stop(declineNoTime)
 	}
 	j.op.Addr, j.op.Handle, j.op.State, j.op.At, j.op.Print = j.t.Addr(), handle, statePending, h.unixNow(), printing
-	if err := j.save(); err != nil {
+	if err := j.save(); errors.Is(err, errFinished) {
+		// Another call of the same request id finished it since this one looked.
+		// Nothing was sent; the answer stays unknown and its record stands.
+		h.logf("zvt: not sent, another call of %s already finished it", j.op.ID)
+		h.closeHandle(handle)
+		return ending{}
+	} else if err != nil {
 		h.logf("zvt: not sent, the record was not kept: %v", err)
 		return stop(declineStorage)
 	}

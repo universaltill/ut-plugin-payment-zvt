@@ -86,6 +86,13 @@ Failing tests first (`plugin/review1224r2_test.go`, `cmd/zvt-sim/script_test.go`
 | Low: a record older than 25 h that was not final could be dropped. | Only approved records older than 25 h make room. Pending and unknown ones stay until decided, and `status` answers `pending`. |
 | Real-terminal plan | Merged with the reviewer's 14 tests; every row has a fail rule. `zvt-sim script` adds the scripted ECR: no `80 00` for `04 0F`, close after `04 0F` acknowledged, send `06 01` and read nothing, close at a set time, a second `06 01` from a second connection. |
 
+**CI of f033764.** The race run hung in `TestACallThatLostTheTerminalKeepsTheRecord`: on the slower runner the second call reserved first,
+the first was refused, and the test's gate waited for a step that never came. Gates now start the calls in order and give up after 5 s.
+Looping the M1 test fifty times found a real fault: the losing call's first write could replace the winner's approval, so a repeat said
+unknown for a paid sale (safe side, never a second charge). The first write of a new sale now refuses to replace an approval
+(`TestTheFirstWriteNeverReplacesAnApproval`, red before: `sent`). Left: the gap between that write's own read and write, inside which the
+winner would have to write its approval.
+
 **Merge order.** PR 4's head still had the old `release.yml` (approve on `AUTO_APPROVE` alone). This branch is merged into PR 4's branch, so
 main gets 0.2.0 and the `ZVT_AUTO_APPROVE` gate in one publish.
 
