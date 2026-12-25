@@ -12,8 +12,9 @@ the plugin, and a laptop with `go run ./cmd/zvt-sim client -addr <terminal ip>:2
 `go run ./cmd/zvt-sim script -addr <terminal ip>:20007 -mode <mode>` (the scripted ECR, below).
 Write down per test: terminal model, firmware, date, what the till showed, what the terminal showed and printed, the plugin log, the
 bytes of every `04 0F` and `06 1E` (`script` prints them with the time since the payment command), and the times.
-No address, shop name or card number goes into this repo: `script` prints raw frames, so mask BMP 22 (card number) before anything is
-written down.
+No address, shop name or card number goes into this repo. `script` prints what the terminal sends without card data: fields 22, 23, 24,
+2D, 2E, A7 and AF are dropped, receipt lines are printed with every digit as `X`, and a field it cannot walk is not printed. Still use test
+cards only, and read the output before anything is written down.
 
 **Scripted ECR.** A hand on a cable cannot hit the 100 ms between `04 0F` and our `80 00`, so tests 1, 3, 4 and 7 use `zvt-sim script`:
 
