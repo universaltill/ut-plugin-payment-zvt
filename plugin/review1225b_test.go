@@ -126,3 +126,19 @@ func TestAnUnreadableRefundRecordRefusesTheRefund(t *testing.T) {
 		t.Fatalf("%d refunds sent", n)
 	}
 }
+
+// Round 6: a refund over two payments is refused whole when a later leg is over
+// its cap; the earlier leg is not sent first.
+func TestAnOverCapLegRefusesTheWholeRefundBeforeAnyLeg(t *testing.T) {
+	r := newRig(t, sim.Config{Outcome: sim.Approved})
+	a := sold(t, r, "s1", 1000)
+	b := sold(t, r, "s2", 1000)
+	wantApproved(t, r.refundCall("r1", 600, false, leg(a, 1000, nil)))
+	x := r.refundCall("r2", 1000, false,
+		leg(b, 1000, map[string]any{"refund_amount": 500}),
+		leg(a, 1000, map[string]any{"refund_amount": 500}))
+	wantDecline(t, x, "invalid_refund_amount")
+	if got := r.terms[0].Refunds(); len(got) != 1 || got[0] != 600 {
+		t.Fatalf("refunds sent: %v", got)
+	}
+}

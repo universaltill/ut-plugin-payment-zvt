@@ -141,6 +141,12 @@ func (h Host) refund(ev event) Result {
 	if dc != "" {
 		return no(dc)
 	}
+	// The cap for all legs at once, before any terminal is reserved: a leg over
+	// its cap refuses the whole refund before an earlier leg is sent. Each leg is
+	// checked again under its reservation (refundLeg), for two tills at once.
+	if dc := h.overRefund(rec, legs); dc != "" {
+		return no(dc)
+	}
 	num, dc := resolveCurrency(h.setting("currency"), p.Currency)
 	if dc != "" {
 		return no(dc)
