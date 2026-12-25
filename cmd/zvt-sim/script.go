@@ -67,21 +67,12 @@ func (l *link) say(f string, a ...any) {
 	l.out.line("%7.3fs %s"+f, append([]any{time.Since(l.start).Seconds(), l.name}, a...)...)
 }
 
-func hexOf(a zvt.APDU) string {
-	b, _ := a.Marshal()
-	s := fmt.Sprintf("% X", b)
-	if len(s) > 120 {
-		s = s[:120] + " ..."
-	}
-	return s
-}
-
 func (l *link) send(a zvt.APDU, note string) error {
 	b, err := a.Marshal()
 	if err != nil {
 		return err
 	}
-	l.say("-> %s%s", hexOf(a), note)
+	l.say("-> %s%s", sentRedacted(a), note) // never raw: a command may carry the password
 	_, err = l.c.Write(b)
 	return err
 }

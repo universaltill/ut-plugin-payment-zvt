@@ -133,3 +133,39 @@ func TestALoginWithAStatusThenAPauseCompletes(t *testing.T) {
 		t.Fatalf("refused: %v", err)
 	}
 }
+
+// Round 5, item 3: an approval read late from a resumed link (it waited longer
+// than the terminal waits for our acknowledgement) still blocks a stop.
+func TestALateApprovalBlocksAStop(t *testing.T) {
+	clk := &fakeClock{time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)}
+	fc := &fakeConn{clk: clk, steps: []step{b(si00)}}
+	var abortErr error
+	tried := false
+	cfg := Config{Password: "123456", Clock: clk, T3: 5 * time.Second, T4: 180 * time.Second}
+	cfg.OnTick = func(c *Client) {
+		if !tried && c.Pending04F() != nil {
+			tried, abortErr = true, c.Abort()
+		}
+	}
+	c := Resume(fc, cfg, nil, true)
+	_, _ = c.Await(context.Background())
+	if !tried || !errors.Is(abortErr, ErrApproved) {
+		t.Fatalf("tried %v, %v", tried, abortErr)
+	}
+	for _, w := range fc.writes {
+		if bytes.HasPrefix(w, []byte{0x06, 0xB0}) {
+			t.Fatal("06 B0 sent after a late approval")
+		}
+	}
+}
+
+// NoStop on a resumed link with no stored answer blocks a stop too.
+func TestNoStopOnAResumedLink(t *testing.T) {
+	clk := &fakeClock{time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)}
+	fc := &fakeConn{clk: clk}
+	c := Resume(fc, Config{Password: "123456", Clock: clk}, nil, false)
+	c.NoStop()
+	if err := c.Abort(); !errors.Is(err, ErrApproved) || len(fc.writes) != 0 {
+		t.Fatalf("%v, %d writes", err, len(fc.writes))
+	}
+}

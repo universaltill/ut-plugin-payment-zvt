@@ -141,6 +141,9 @@ func (h Host) refund(ev event) Result {
 	if dc != "" {
 		return no(dc)
 	}
+	// The cap for all legs at once, before any terminal is reserved: a leg over
+	// its cap refuses the whole refund before an earlier leg is sent. Each leg is
+	// checked again under its reservation (refundLeg), for two tills at once.
 	if dc := h.overRefund(rec, legs); dc != "" {
 		return no(dc)
 	}
@@ -186,10 +189,13 @@ func (h Host) refund(ev event) Result {
 }
 
 // overRefund refuses a new leg that would pay back more than its payment took.
-// The till core checks money only when a refund has two or more legs
-// (universal-till internal/pages/refund_page.go), so a single card leg reaches
-// the plugin unchecked. Refunds already paid back or possibly paid back
-// (sending) count; a leg whose total the core did not send is not capped.
+// The till core's refund page already refuses this for one leg and for several
+// (universal-till internal/pages/refund_page.go, refund.error.payment_exhausted,
+// ut-docs#7591; since v0.39.0). This is the plugin's own check for any other way
+// a refund event arrives, and for two tills at once: it runs with the terminal
+// reserved. Refunds paid back or possibly paid back (sending) count, in every
+// record including the 0.1.x key; a record that cannot be read refuses. A leg
+// whose total the core did not send is not capped.
 func (h Host) overRefund(rec refundRec, legs []planLeg) string {
 	for _, l := range legs {
 		if l.Total <= 0 || firstOf(rec.Legs, func(r legRec) bool { return r.Ref == l.Ref && r.Amount == l.Amount }) >= 0 {
@@ -269,6 +275,13 @@ func (h Host) refundLeg(ctx clockCtx, end time.Time, rec *refundRec, at int, l p
 	// Another call with this id may have changed the record since it was read.
 	if cur, found, err := h.findRefund(rec.ID); err != nil || (found && cur.At != rec.At) {
 		return ending{}
+	}
+	// The cap is checked with the terminal reserved: another till refunding
+	// the same payment holds the same terminal, so its leg is on file by now.
+	if at < 0 {
+		if dc := h.overRefund(*rec, []planLeg{l}); dc != "" {
+			return ending{kind: endNotSent, code: dc}
+		}
 	}
 	op := &attempt{ID: rec.ID, Slot: t.Slot, Amount: l.Amount}
 	if reversal {

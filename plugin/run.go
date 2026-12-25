@@ -179,6 +179,11 @@ func (h Host) goOn(ctx context.Context, j *job, cfg zvt.Config) ending {
 				prior = nil // we never acknowledged it, so a completion does not make it final
 			}
 			c := zvt.Resume(handleConn{h, j.op.Handle}, h.clientConfig(j, cfg), prior, h.leftTooLong(j.op))
+			if s := j.op.Seen; s != nil && s.Code == 0 {
+				// An approval is on file. Our 80 00 may have gone out even if the
+				// save saying so did not land: never ask the terminal to stop.
+				c.NoStop()
+			}
 			res, err := c.Await(ctx)
 			return h.finish(ctx, j, cfg, j.op.Handle, c, res, err)
 		}

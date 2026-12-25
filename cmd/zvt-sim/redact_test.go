@@ -91,3 +91,46 @@ func TestTheScriptPrintsNoCardNumber(t *testing.T) {
 		t.Fatalf("output:\n%s", out.String())
 	}
 }
+
+// Round 5, item 5: every field left is walked for digit runs, 3C (additional
+// text) included, so a card number in a field this tool does not know is not
+// printed either.
+func TestDigitRunsAreMaskedInEveryField(t *testing.T) {
+	var d []byte
+	d = append(d, 0x27, 0x00)
+	d = append(d, 0x3C, 0xF0, 0xF1, 0xF6) // LLL-Var 16 bytes of text
+	d = append(d, []byte("PAN "+testPAN[:12])...)
+	d = append(d, 0x8B, 0xF1, 0xF2) // LL-Var 12 bytes: a field this tool prints as bytes
+	d = append(d, []byte(testPAN[:12])...)
+	d = append(d, 0x0B, 0x00, 0x00, 0x42)
+	s := redacted(zvt.APDU{Class: 0x04, Instr: 0x0F, Data: d})
+	noCardNumber(t, s)
+	if strings.Contains(s, "411111111111") || strings.Contains(s, "31 31 31 31") || !strings.Contains(s, "0B 00 00 42") ||
+		!strings.Contains(s, `3C "PAN XXXXXXXXXXXX"`) || !strings.Contains(s, "8B [masked 12 bytes]") {
+		t.Fatalf("%s", s)
+	}
+}
+
+// What the tool sends is printed without the terminal password.
+func TestWhatIsSentHidesThePassword(t *testing.T) {
+	for _, build := range []func() (zvt.APDU, error){
+		func() (zvt.APDU, error) {
+			return zvt.BuildRegistration(zvt.RegistrationOpts{Password: "987654", Config: 0x8E, Currency: 978})
+		},
+		func() (zvt.APDU, error) { return zvt.BuildEndOfDay("987654") },
+		func() (zvt.APDU, error) { return zvt.BuildRepeatReceipt("987654") },
+		func() (zvt.APDU, error) { return zvt.BuildRefund(zvt.RefundOpts{Password: "987654", Amount: 500}) },
+	} {
+		a, err := build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := sentRedacted(a); strings.Contains(s, "98 76 54") || strings.Contains(s, "987654") || !strings.Contains(s, "password hidden") {
+			t.Errorf("%02X %02X: %s", a.Class, a.Instr, s)
+		}
+	}
+	a, _ := zvt.BuildAuthorisation(zvt.AuthOpts{Amount: 1000, Currency: 978})
+	if s := sentRedacted(a); !strings.Contains(s, "04 00 00 00 00 10 00") {
+		t.Errorf("payment: %s", s)
+	}
+}
