@@ -82,7 +82,7 @@ closes an unknown record in the plugin (no till caller); each of the 16 keys hol
 
 | Seam | Why |
 |---|---|
-| day close | a hook such as `payment.<key>.eod` with its own deadline (a cut can take minutes), a place in the day close for the rows, print and archive |
+| day close | `payment.zvt.eod` works, but no till code fires it and the manifest lists no hook for it. Where it belongs: in the till's day close, which both the manual run (`POST /api/reports/eod/run`) and the scheduled run reach through `generateEOD` (universal-till `internal/pages/eod_api.go`, at 764adcaf). Before the Z report, fire `payment.<key>.eod` once per terminal with its own deadline (a cut can take minutes); a failed or unclear cut never blocks the Z report and is shown on it; plus a "card terminal day end" button under Reports to repeat it by hand. Needs a till card and a contract entry |
 | refund wait | a refund needs the customer's card, but `.refund` ends at 30 s. The plugin parks it and reads on at the next try |
 | terminal message | `.status` answers `terminal_message` (a slug); core shows only its three progress words |
 | merchant slip | `merchant_receipt_text` has no field in the contract; core prints `receipt_text` only |

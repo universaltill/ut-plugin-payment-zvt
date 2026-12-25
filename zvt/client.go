@@ -83,6 +83,10 @@ type txn struct {
 	abortCd  byte
 	driving  bool
 	late     bool // the 04 0F in info was acknowledged too late to count
+	// approved: an approving 04 0F of a payment was acknowledged in time. No
+	// 06 B0 is sent from then on: whether a stop can still undo a payment the
+	// terminal may already have stored (2.2.8) is not known (2.24).
+	approved bool
 	skipBase int
 	print    printer
 	final    []byte // data of the 06 0F
@@ -309,12 +313,17 @@ func (c *Client) report(ctx context.Context, build func(string) (APDU, error)) (
 
 // Abort sends 06 B0 for the running, acknowledged transaction. It returns once
 // written: the outcome is whatever the transaction then reports. A terminal may
-// refuse or ignore it (2.24).
+// refuse or ignore it (2.24). After an acknowledged approval it sends nothing
+// and returns ErrApproved.
 func (c *Client) Abort() error {
 	c.mu.Lock()
 	if c.cur == nil || !c.cur.acked {
 		c.mu.Unlock()
 		return ErrNoPending // never send 06 B0 outside a transaction: its answer would poison the next one
+	}
+	if c.cur.approved {
+		c.mu.Unlock()
+		return ErrApproved
 	}
 	c.cur.abortRq = true
 	c.mu.Unlock()
@@ -484,11 +493,9 @@ func (c *Client) step(t *txn, f APDU) (done bool, err error) {
 		}
 		if !t.acked {
 			c.accept(t)
-			if t.kind == kindSimple {
-				t.deadline = now.Add(c.cfg.T3)
-			} else {
-				t.deadline = now.Add(t.t4)
-			}
+			// T3 is the wait for 80 00 only (PA00P016 5.2.5); from the 80 00 to
+			// the completion it is T4 (5.2.6), for a login or a status enquiry too.
+			t.deadline = now.Add(t.t4)
 		}
 		return false, nil
 	case f.Class == 0x04 && f.Instr == 0xFF:
@@ -522,6 +529,12 @@ func (c *Client) step(t *txn, f APDU) (done bool, err error) {
 		}
 		if err := c.ackPT(t); err != nil {
 			return false, err
+		}
+		// Late or not: a late approval may still stand on the terminal.
+		if t.kind == kindPayment && si.HasResult && si.ResultCode == 0 {
+			c.mu.Lock()
+			t.approved = true
+			c.mu.Unlock()
 		}
 		if c.cfg.OnInfo != nil && t.kind == kindPayment && !t.late {
 			c.cfg.OnInfo(si, true)
@@ -563,7 +576,7 @@ func (c *Client) accept(t *txn) {
 
 // wait is how long the next message of the PT may take.
 func (c *Client) wait(t *txn) time.Duration {
-	if t.kind == kindSimple {
+	if !t.acked {
 		return c.cfg.T3
 	}
 	return t.t4

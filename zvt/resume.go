@@ -16,7 +16,8 @@ package zvt
 // otherwise the read would start in the middle of a message.
 func Resume(conn Conn, cfg Config, prior *StatusInfo, late bool) *Client {
 	c := NewClient(conn, cfg)
-	c.cur = &txn{kind: kindPayment, acked: true, t4: c.cfg.T4, info: prior, skipBase: c.dec.Skipped()}
+	c.cur = &txn{kind: kindPayment, acked: true, t4: c.cfg.T4, info: prior, skipBase: c.dec.Skipped(),
+		approved: prior != nil && prior.HasResult && prior.ResultCode == 0}
 	c.backlog = late
 	return c
 }

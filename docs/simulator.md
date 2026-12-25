@@ -16,3 +16,16 @@ with the sale amount (`.13` declined, `.99` silent after acknowledgement, `.96` 
 Passing against the simulator proves nothing about a real terminal. It follows PA00P015 13.14: it waits for every acknowledgement,
 sends lines and totals in the published layout and can fail in each phase (`no-ack`, `lost-status`, `lost-completion`, `abort-after-status`, `wrong-pin`, `busy`,
 `paper-out`, `locked`). Where the spec leaves a choice, real terminals may differ: `docs/zvt-spec-notes.md`.
+
+## Replay rows of three public simulators
+
+`harness/replay_test.go` and `harness/simrows_test.go` replay the frames and message order of three public ZVT simulators (Portalum.Zvt,
+kotlin-zvt-library's panda simulator, minlux/zvt; licences and commits in `harness/THIRD_PARTY_NOTICES.md`) against the built plugin in the
+till's real runtime, one row per case of `real-terminal-test-plan.md`. They are behind the build tag `zvtrows` because several rows wait out a
+full card wait (280 s):
+
+```
+cd harness && go test -tags zvtrows -run TestRow -timeout 30m ./...
+```
+
+Each row is written to `ROWS.log` in `$ZVT_SIM_LOGDIR` (default: the system temp folder, `zvt-sim-rows`).
