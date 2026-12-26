@@ -15,6 +15,8 @@ const (
 	declineRefundPartial       = "refund_partial"
 	declineRefundNotSent       = "refund_not_sent"
 	declineRefundStorage       = "refund_storage_error"
+	declineVoidNotPossible     = "void_not_possible"       // the payment was not reversed; a refund to the card may still be
+	declineAlreadyRefunded     = "charge_already_refunded" // core: "the customer has it back already"
 	declineStorage             = "storage_error"
 	declineNoTime              = "no_time_left"
 	declineTimeout             = "reader_timeout"
@@ -22,7 +24,7 @@ const (
 	declineFailed              = "payment_failed"
 	declinePrinter             = "printer_not_ready"
 	declineInvalidReader       = "invalid_reader"
-	declineNotConfigured       = "not_configured"
+	declineNotConfigured       = "no_reader" // core's name: the cashier is told that no card reader is set up
 	declineInvalidAmount       = "invalid_amount"
 	declineInvalidPassword     = "invalid_password"
 	declineCurrencyMismatch    = "currency_mismatch"
@@ -45,6 +47,8 @@ var slugKeys = map[string]string{
 	declineRefundPartial:       "payment_zvt.err.refund_partial",
 	declineRefundNotSent:       "payment_zvt.err.refund_not_sent",
 	declineRefundStorage:       "payment_zvt.err.refund_not_sent",
+	declineVoidNotPossible:     "payment_zvt.err.void_not_possible",
+	declineAlreadyRefunded:     "payment_zvt.err.already_refunded",
 	declineStorage:             "payment_zvt.err.storage",
 	declineNoTime:              "payment_zvt.err.no_time",
 	declineTimeout:             "payment_zvt.pay.timeout",

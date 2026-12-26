@@ -10,14 +10,16 @@
 | `cancelled` | Cancelled on the till and confirmed by the terminal. Nothing was charged. | |
 | `payment_failed` | The terminal or its connection failed, not the card. | Look at the terminal's display. |
 | `printer_not_ready` | The terminal has no paper. Nothing was sent. | New paper roll. |
+| `void_not_possible` | The full refund of today's payment was asked as a cancellation (`06 30`) and the payment was not cancelled: the terminal refused (usually its day end was done), or nothing showed that the receipt number is still this payment's. No money was sent back. | The till offers a refund to the card as its own step; the customer presents the card. Or cancel on the terminal and note it. |
+| `charge_already_refunded` | The payment was already cancelled on the terminal (code B4). | Do not pay the customer again. Check the terminal's journal. |
 | `invalid_refund_amount` | The amount does not fit the payment: more than it took, or more than is left after earlier refunds of it. Nothing was sent. | Refund only what is left; check the earlier refunds of this sale. |
 | `storage_error`, `refund_storage_error` | The till could not keep the record, so nothing was sent. Also when one of the record keys is full of payments of the last day, or of unclear ones (those are kept until decided). | Free disk space. If it repeats, report it: there is no step yet to close unclear payments in the plugin. |
 | `no_time_left` | The connection took the whole time of the call. Nothing was sent. | Try again; check the network. |
-| `terminal_unreachable` | Could not connect. Nothing was charged. | Terminal on and on the network? Address and port in Settings? Same subnet? |
+| `terminal_unreachable` | Could not connect. Nothing was charged. | Terminal on and on the network? Address and port in Settings? Read the port on the terminal, in its menu for the till connection (ZVT): 20007 and 20011 are usual. Same subnet? |
 | `refund_not_sent` | The refund was not sent: no time left, or no paper in the terminal. No money was sent back. | Refund again. |
 | `no_reply` | Connected, but the terminal does not answer the login. No payment was sent. | Raise "Terminal reply wait" only on a slow network; check the terminal is in ECR mode. |
 | `invalid_reader` | The saved address is not a private IP address, or the port is bad, or terminal 2 repeats terminal 1. | Fix Settings. No connection was made. |
-| `not_configured` | No terminal address saved. | Add one in Settings. |
+| `no_reader` (`not_configured` before 0.2.3) | No terminal address saved. | Add one in Settings. |
 | `not_permitted` | The host refused the address (grant). | Check the plugin's permissions are granted; the address must be the saved one. |
 | `registration_failed` | Login `06 00` refused while "require terminal login" is on. | Check the password; or turn the option off if the provider does not need it. |
 | Payments work, but every doubtful one stays `outcome_unknown`; the log says `registration failed` or `did not repeat its last transaction`, code 6C | The terminal password is wrong. A payment needs none; checking one, refunds and the day end do. | Enter the terminal's ECR password in Settings. |

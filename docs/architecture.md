@@ -56,7 +56,17 @@ Sockets of an event the host stopped are closed by the next one.
 
 Both need a usable `zvt1` reference in `original_payments`; without one: `unknown_original_payment`, never a guess by amount or time.
 Reversal (`06 30`) addresses a receipt number, so it only runs for a payment of today and only on the terminal whose id is in the reference
-(the reader id from core is cross-checked with the id learned from earlier approvals). Refund (`06 31`) has no link to an original payment,
+(the reader id from core is cross-checked with the id learned from earlier approvals). 
+
+A **void** (`"void": true` on `.refund`) is the full refund of today's sale as a reversal. The till sends it only to an entry that declares
+`"config": {"same_day_void": true}`. **`manifest.json` does not declare it yet**: it is switched on after review and after the terminal test.
+Before `06 30` is sent, on the same connection, `stillThisPayment` asks for the last transaction (`06 20`) and compares it and the till's own later
+payments with the reference, because receipt numbers may start again after a day end. Anything that does not fit, or no answer: nothing is sent,
+`void_not_possible`. The amount goes along with the receipt number, so the terminal compares it too. If the approval names another original trace
+(BMP 37), the end is `outcome_unknown`, never approved. Not covered: a terminal that restarted its numbers today, reached the same number again with the same
+amount through **another** till, and sends no BMP 37. A void never becomes a `06 31`: that is a new event which a person asks for on the till.
+
+Refund (`06 31`) has no link to an original payment,
 so it is sent to the terminal that took the payment and the amount is checked against the leg. A terminal id remembered from an approval is trusted only while the
 terminal address is unchanged. Per-leg `refund_amount` from core is honoured; several legs without an allocation are refused. The answer codes are those of the
 till's payment contract (ut-docs PR 8775): `refund_denied`, `refund_partial` (one leg paid, another not), `refund_not_sent`, `refund_storage_error`, `outcome_unknown`.

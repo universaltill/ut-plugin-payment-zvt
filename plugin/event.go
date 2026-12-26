@@ -19,6 +19,7 @@ type payload struct {
 	Amount             int64         `json:"amount"`
 	Currency           string        `json:"currency"`
 	Reversal           bool          `json:"reversal"`
+	Void               bool          `json:"void"` // .refund: reverse the whole payment, never refund to the card (ut-docs#8965)
 	AuthorizeRequestID string        `json:"authorize_request_id"`
 	TransactionRef     string        `json:"transaction_ref"`
 	ReaderID           string        `json:"reader_id"`

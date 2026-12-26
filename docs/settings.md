@@ -7,7 +7,7 @@ the `tcp:@setting:<hostKey>:<portKey>` grant, which splits only on `:`), checked
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `terminal1.host` / `terminal2.host` | text | empty | IP address of the terminal. Private (10/8, 172.16/12, 192.168/16, fc00::/7) or loopback only. No names, schemes, ports, paths. Empty = no terminal. |
-| `terminal1.port` / `terminal2.port` | number 1..65535 | 20007 | Port the terminal listens on. |
+| `terminal1.port` / `terminal2.port` | number 1..65535 | 20007 | Port the terminal listens on. Read it on the terminal, in its menu for the till connection (ZVT); 20007 and 20011 are usual. |
 | `terminal1.label` / `terminal2.label` | text | empty | Name for the picker. |
 | `password` | secret | empty | ECR password. Empty uses `000000` (UNVERIFIED). Six digits. Never logged, never in plugin storage. |
 | `t3_seconds` | number 2..20 | 5 | Wait for the terminal's acknowledgement. Not the customer's time at the terminal. |

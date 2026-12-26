@@ -215,6 +215,34 @@ func (t *Terminal) OtherTill(amount int64) {
 	t.last = &last{Sale: t.bookLocked(amount, t.cfg.Brand)}
 }
 
+// DayEnd is a day end done on the terminal itself. restart: the receipt numbers
+// begin again at 1 (whether a real terminal does that is UNVERIFIED).
+func (t *Terminal) DayEnd(restart bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.sales {
+		t.sales[i].Closed = true
+	}
+	if restart {
+		t.receipt = 0
+	}
+}
+
+// ReverseByHand is a reversal typed in on the terminal.
+func (t *Terminal) ReverseByHand(receipt int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := range t.sales {
+		if x := &t.sales[i]; x.Receipt == receipt && !x.Closed && !x.Reversed {
+			x.Reversed = true
+			t.trace++
+			l := last{Sale: *x, origTrace: x.Trace}
+			l.Trace = t.trace
+			t.last = &l
+		}
+	}
+}
+
 // Count returns how often the ECR sent the command.
 func (t *Terminal) Count(class, instr byte) int {
 	t.mu.Lock()

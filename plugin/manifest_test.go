@@ -148,6 +148,7 @@ func TestEveryDeclineSlugHasALocaleKey(t *testing.T) {
 // locale mapping fails here.
 func TestSlugTableIsComplete(t *testing.T) {
 	emitted := []string{declineOutcomeUnknown, declineRefundDenied, declineRefundPartial, declineRefundNotSent, declineRefundStorage,
+		declineVoidNotPossible, declineAlreadyRefunded,
 		declineStorage, declineNoTime, declineTimeout, declineCancelledByTill, declineFailed, declinePrinter, declineInvalidReader,
 		declineNotConfigured, declineInvalidAmount, declineInvalidPassword, declineCurrencyMismatch, declineCurrencyUnsupported,
 		declineUnknownOriginal, declineInvalidRefund, declineUnreachable, declineNoReply, declineNotPermitted, declineRegistration,
