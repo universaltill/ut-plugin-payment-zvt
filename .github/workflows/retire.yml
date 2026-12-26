@@ -1,0 +1,42 @@
+name: Retire older releases
+
+# Withdraws every approved marketplace release except the current version
+# (scripts/retire.sh). For an old version that must not be installed any more.
+# Only on the owner's word: a withdrawn version cannot be installed again.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      listing_id:
+        description: "Marketplace listing id (UUID)"
+        type: string
+        required: true
+      keep_version:
+        description: "The version to keep; must be the manifest version on main"
+        type: string
+        required: true
+      reason:
+        description: "Why the older versions are withdrawn"
+        type: string
+        required: true
+
+jobs:
+  retire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Withdraw older releases
+        env:
+          MARKETPLACE_BASE_URL: ${{ vars.MARKETPLACE_BASE_URL }}
+          MARKETPLACE_ADMIN_TOKEN: ${{ secrets.MARKETPLACE_ADMIN_TOKEN }}
+          MARKETPLACE_UPLOAD_TOKEN: ${{ secrets.MARKETPLACE_UPLOAD_TOKEN }}
+          LISTING_ID: ${{ inputs.listing_id }}
+          KEEP_VERSION: ${{ inputs.keep_version }}
+          REASON: ${{ inputs.reason }}
+        run: scripts/retire.sh
