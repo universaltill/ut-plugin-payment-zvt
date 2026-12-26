@@ -41,6 +41,20 @@ Afterwards cancel or refund every test payment that is still open, and check it 
 **Write down also:** terminal model and software version, terminal ID (TID), IP address, port, who the provider is, whether slips and receipt numbers start again at 1 after the day end
 (needed before the till may cancel payments by itself), photos of any error text. Never photograph a card or a full card number.
 
+## If a refund is not confirmed, or the till refuses to send it again
+
+The till says that the refund is not confirmed, or "This refund was not sent. An earlier refund of this sale was never confirmed".
+The second one also comes after a manager has entered that nothing was refunded: this version of the plugin still counts the unclear refund and refuses a new one.
+
+1. **Do not refund again on the till, and give no cash.**
+2. Look in the terminal's journal or at its slips: is there a refund or a cancellation of this payment, with this amount and time?
+3. **There is none:** make it once on the terminal, for exactly the amount the till was asked to refund. The whole payment, on the same day and before the terminal's day end: cancel it
+   (Storno) with the receipt number of the payment. In every other case: refund (Gutschrift), with the customer's card. Keep the slip.
+4. A manager opens Settings > Payments > **Payments needing attention** on the same till and enters what the terminal now shows as refunded for this payment, in total. A cancelled
+   payment counts with its whole amount. If a 0 was entered before: open **Refunds a manager decided** at the end of that list and enter the new total there.
+   The till then records the return and sends nothing to the terminal.
+5. The terminal refuses too, or you are not sure what its journal shows: enter nothing, write down the text and the time, and call us.
+
 ## If it does not connect
 
 | Till says | Check |

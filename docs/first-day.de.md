@@ -41,6 +41,22 @@ Danach jede noch offene Testzahlung stornieren oder erstatten und im Journal des
 **Außerdem aufschreiben:** Modell und Softwarestand des Terminals, Terminal-ID (TID), IP-Adresse, Port, Anbieter, ob die Belegnummern nach dem Kassenschnitt wieder bei 1 anfangen
 (das muss bekannt sein, bevor die Kasse selbst stornieren darf), Fotos von Fehlertexten. Nie eine Karte oder eine ganze Kartennummer fotografieren.
 
+## Wenn eine Erstattung nicht bestätigt ist oder die Kasse sie nicht noch einmal sendet
+
+Die Kasse sagt, dass die Erstattung nicht bestätigt ist, oder: „Diese Erstattung wurde nicht gesendet. Eine frühere Erstattung dieses Verkaufs wurde nie bestätigt“
+(englisch: "This refund was not sent. An earlier refund of this sale was never confirmed"). Die zweite Meldung kommt auch, nachdem ein Manager eingetragen hat, dass nichts
+erstattet wurde: Diese Version des Plugins zählt die unklare Erstattung weiter mit und lehnt eine neue ab.
+
+1. **An der Kasse nicht noch einmal erstatten und kein Bargeld auszahlen.**
+2. Im Journal oder auf den Belegen des Terminals nachsehen: Gibt es zu dieser Zahlung eine Gutschrift oder ein Storno mit diesem Betrag und dieser Uhrzeit?
+3. **Es gibt keine:** Die Erstattung einmal am Terminal machen, genau über den Betrag, den die Kasse erstatten sollte. Die ganze Zahlung, am selben Tag und vor dem Kassenschnitt des
+   Terminals: Storno mit der Belegnummer der Zahlung. In allen anderen Fällen: Gutschrift mit der Karte des Kunden. Den Beleg aufheben.
+4. Ein Manager öffnet an derselben Kasse Einstellungen > Zahlungen > **Zahlungen mit Handlungsbedarf** (englisch: Payments needing attention) und trägt ein, wie viel das Terminal jetzt
+   für diese Zahlung insgesamt als erstattet zeigt. Eine stornierte Zahlung zählt mit ihrem ganzen Betrag. Wurde vorher schon 0 eingetragen: am Ende dieser Liste
+   **Von einem Manager entschiedene Erstattungen** (englisch: Refunds a manager decided) öffnen und dort die neue Summe eintragen.
+   Die Kasse zeichnet die Rückgabe dann auf und sendet nichts an das Terminal.
+5. Auch das Terminal lehnt ab, oder Sie sind nicht sicher, was sein Journal zeigt: nichts eintragen, Text und Uhrzeit aufschreiben und uns anrufen.
+
 ## Wenn keine Verbindung zustande kommt
 
 | Die Kasse sagt | Prüfen |
