@@ -644,11 +644,15 @@ func (s *session) reverse(d []byte) bool {
 	}
 	t := s.t
 	t.mu.Lock()
-	hit := -1
+	hit, code := -1, byte(0xB5) // B5: reversal not possible
 	for i := len(t.sales) - 1; i >= 0; i-- {
 		x := t.sales[i]
-		if x.Receipt == req.receipt && !x.Reversed && !x.Closed {
+		if x.Receipt == req.receipt && !x.Reversed && !x.Closed && (!req.hasAmt || x.Amount == req.amount) {
 			hit = i
+			break
+		}
+		if x.Receipt == req.receipt && x.Reversed && !x.Closed {
+			code = 0xB4 // already reversed
 			break
 		}
 	}
@@ -656,7 +660,7 @@ func (s *session) reverse(d []byte) bool {
 	t.mu.Unlock()
 	if hit < 0 {
 		// Not in the open batch (unknown, already reversed, or batch closed).
-		return s.ack() && s.send(0x06, 0x1E, []byte{0xB5}) // B5: reversal not possible
+		return s.ack() && s.send(0x06, 0x1E, []byte{code})
 	}
 	return s.perform(cfg.RefundOutcome, cfg, func() last {
 		t.sales[hit].Reversed = true

@@ -148,6 +148,7 @@ func TestEveryDeclineSlugHasALocaleKey(t *testing.T) {
 // locale mapping fails here.
 func TestSlugTableIsComplete(t *testing.T) {
 	emitted := []string{declineOutcomeUnknown, declineRefundDenied, declineRefundPartial, declineRefundNotSent, declineRefundStorage,
+		declineVoidNotPossible, declineAlreadyRefunded,
 		declineStorage, declineNoTime, declineTimeout, declineCancelledByTill, declineFailed, declinePrinter, declineInvalidReader,
 		declineNotConfigured, declineInvalidAmount, declineInvalidPassword, declineCurrencyMismatch, declineCurrencyUnsupported,
 		declineUnknownOriginal, declineInvalidRefund, declineUnreachable, declineNoReply, declineNotPermitted, declineRegistration,
@@ -166,5 +167,19 @@ func TestSlugTableIsComplete(t *testing.T) {
 func TestNeedsTheTillThatGivesTheCardWait(t *testing.T) {
 	if m := loadManifest(t); m.MinPOS != "0.45.1" {
 		t.Fatalf("min_pos_version %q", m.MinPOS)
+	}
+}
+
+// A void after a cancellation typed in on the terminal can pay the customer
+// twice (terminal answers B5 instead of B4), so the till must not be told to send
+// one yet (ut-docs#8965). Remove this test only together with that fix and after
+// row 8 of docs/real-terminal-test-plan.md.
+func TestManifestDoesNotOfferSameDayVoid(t *testing.T) {
+	raw, err := os.ReadFile("../manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "same_day_void") {
+		t.Fatal("manifest.json declares same_day_void")
 	}
 }

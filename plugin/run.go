@@ -27,6 +27,7 @@ type ending struct {
 	info     *zvtInfo
 	receipts []zvt.Receipt
 	last     *zvtInfo // the terminal's last transaction when that did not settle it
+	raw      byte     // the terminal's own code of endRefused (chapter 10)
 }
 
 // job is one money command on one terminal, on file before it is sent.
@@ -234,14 +235,14 @@ func (h Host) finish(ctx context.Context, j *job, cfg zvt.Config, handle int32, 
 	var neg *zvt.NegativeError
 	switch {
 	case errors.As(err, &neg):
-		return ending{kind: endRefused, code: refusedCommand(neg.Code)}
+		return ending{kind: endRefused, code: refusedCommand(neg.Code), raw: neg.Code}
 	case err != nil:
 		h.logf("zvt: nothing was sent to %s: %v", j.t.ReaderID(), err)
 		return ending{kind: endNotSent, code: declineUnreachable}
 	case res.Aborted:
-		return ending{kind: endRefused, code: j.stopped(res.AbortCode), receipts: res.Receipts}
+		return ending{kind: endRefused, code: j.stopped(res.AbortCode), receipts: res.Receipts, raw: res.AbortCode}
 	case !res.Approved:
-		return ending{kind: endRefused, code: refusedPayment(res.Info.ResultCode), receipts: res.Receipts}
+		return ending{kind: endRefused, code: refusedPayment(res.Info.ResultCode), receipts: res.Receipts, raw: res.Info.ResultCode}
 	}
 	return ending{kind: endPaid, info: res.Info, receipts: res.Receipts}
 }

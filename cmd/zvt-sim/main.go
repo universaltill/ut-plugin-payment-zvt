@@ -54,13 +54,14 @@ func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	addr := fs.String("addr", "127.0.0.1:20007", "listen address (default ZVT port 20007)")
 	outcome := fs.String("outcome", "", "scripted outcome: "+outcomes)
+	refundOutcome := fs.String("refund-outcome", "", "scripted end of a refund and a reversal (same names as -outcome; empty = approved)")
 	password := fs.String("password", "123456", "registration password")
 	honour := fs.Bool("honour-abort", false, "honour 06 B0 during a transaction")
 	delay := fs.Duration("delay", 0, "time the customer needs before the result")
 	reverse := fs.Bool("auto-reverse", false, "take a payment back when its result was not acknowledged")
 	verbose := fs.Bool("v", false, "print every frame as hex")
 	fs.Parse(args)
-	cfg := sim.Config{Outcome: sim.Outcome(*outcome), Password: *password, HonourAbort: *honour, Delay: *delay, AutoReverse: *reverse, AckWait: 5 * time.Second}
+	cfg := sim.Config{Outcome: sim.Outcome(*outcome), RefundOutcome: sim.Outcome(*refundOutcome), Password: *password, HonourAbort: *honour, Delay: *delay, AutoReverse: *reverse, AckWait: 5 * time.Second}
 	if *verbose {
 		cfg.Log = func(dir string, f []byte) { fmt.Printf("%s % X\n", dir, f) }
 	}

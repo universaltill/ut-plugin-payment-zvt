@@ -11,10 +11,10 @@ The till sends the amount to a card terminal on the shop network and the custome
 
 - `payment.zvt.authorize`: sale on the terminal, with up to 285 s for the customer (till v0.45.1 or later; 30 s before). The answer carries `transaction_ref`, the last four card digits, the terminal id, the trace, a tip added on the terminal and, if switched on, the customer's slip.
 - `payment.zvt.cancel` and `payment.zvt.status`: stop a payment from the till, and find out what became of one.
-- `payment.zvt.refund`: reversal (`reversal: true`, same day only) and refund, per leg, back to the terminal that took the payment.
+- `payment.zvt.refund`: reversal (`reversal: true`, same day only), cancellation of a whole payment of today (`void: true`, not declared in the manifest yet) and refund, per leg, back to the terminal that took the payment.
 - `payment.zvt.readers`: state of the (up to two) terminals for the till's picker: ready, busy, offline, needs setup.
 - `payment.zvt.requested`: no-op (the till already holds the reference).
-- A payment or refund without a clear end is `outcome_unknown`: never a decline, never an approval. The same request is never sent twice; a repeat reads on, or asks the terminal for its last transaction.
+- A payment or refund without a clear end is `outcome_unknown`: never a decline, never an approval. The same request is not sent again while its result is open; a repeat reads on, or asks the terminal for its last transaction.
 
 Built, but nothing calls it yet: the terminal's end-of-day with totals by card (`payment.zvt.eod`, not in the manifest). A payment or refund whose end was lost stays "not confirmed" until a manager checks the terminal; the plugin does not
 ask the terminal (no setting can switch that on until the real-terminal test is done). Needs till v0.45.1 or later. Not in this version: terminal search,
@@ -58,7 +58,7 @@ Amount rule (when `-outcome` is empty): `.13` declined, `.99` timeout, `.98` off
 ## Decline codes
 
 `outcome_unknown`, `declined`, `cancelled`, `cancelled_on_terminal`, `reader_timeout`, `payment_failed`, `terminal_busy`, `printer_not_ready`,
-`terminal_unreachable`, `no_reply`, `registration_failed`, `not_configured`, `invalid_reader`, `invalid_password`, `not_permitted`, `invalid_amount`,
+`terminal_unreachable`, `no_reply`, `registration_failed`, `no_reader`, `invalid_reader`, `invalid_password`, `not_permitted`, `invalid_amount`,
 `currency_mismatch`, `currency_unsupported`, `storage_error`, `no_time_left`; for refunds also `refund_denied`, `refund_partial`, `refund_not_sent`,
 `refund_storage_error`, `unknown_original_payment`, `invalid_refund_amount`. Each has an English cashier string in
 `locales/en.json`; terminal text never reaches the cashier. `docs/troubleshooting.md` says what to do for each.

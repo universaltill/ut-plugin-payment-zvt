@@ -1,12 +1,15 @@
 package plugin
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
 
 	"github.com/universaltill/ut-plugin-payment-zvt/zvt"
 )
+
+var errNotSent = errors.New("the command was not sent")
 
 type planLeg struct {
 	Ref      string
@@ -26,7 +29,8 @@ func planRefund(p payload) ([]planLeg, string) {
 	var cands []planLeg
 	for _, o := range p.OriginalPayments {
 		if tr, ok := zvt.ParseTransactionRef(o.TransactionRef); ok {
-			l := planLeg{Ref: o.TransactionRef, Parsed: tr, Total: o.Amount + o.TipAmount, ReaderID: o.ReaderID}
+			// amount is what the card paid, a tip included (payments.amount).
+			l := planLeg{Ref: o.TransactionRef, Parsed: tr, Total: o.Amount, ReaderID: o.ReaderID}
 			if o.RefundAmount != nil {
 				l.Amount = *o.RefundAmount
 			} else {
@@ -73,7 +77,7 @@ func planRefund(p payload) ([]planLeg, string) {
 			return nil, declineInvalidRefund
 		}
 	}
-	if p.Reversal && (len(legs) != 1 || (legs[0].Total > 0 && legs[0].Amount != legs[0].Total)) {
+	if p.whole() && (len(legs) != 1 || (legs[0].Total > 0 && legs[0].Amount != legs[0].Total)) {
 		return nil, declineInvalidRefund
 	}
 	return legs, ""
@@ -113,6 +117,10 @@ func (h Host) terminalForLeg(l planLeg, callReader string, reversal bool) (termi
 	return terminal{}, declineUnknownOriginal
 }
 
+// whole: the payment is reversed as a whole (06 30), either because it never
+// became a sale (reversal) or as the full refund of today's sale (void).
+func (p payload) whole() bool { return p.Reversal || p.Void }
+
 func (h Host) refund(ev event) Result {
 	p := ev.Payload
 	cur := p.Currency
@@ -129,6 +137,9 @@ func (h Host) refund(ev event) Result {
 	// no answers a refusal of this call. What an earlier call left open or already
 	// paid back is never covered up by it.
 	no := func(code string, slip ...zvt.Receipt) Result {
+		if p.Void && code == declineUnknownOriginal {
+			code = declineVoidNotPossible // not known to be this terminal's payment of today: nothing was sent
+		}
 		switch {
 		case rec.open():
 			return unknown(p.Amount, cur, nil)
@@ -158,13 +169,13 @@ func (h Host) refund(ev event) Result {
 	// The receipt number wraps at 9999 and is not unique over time, so a reversal
 	// only ever targets today's payments. One that is already on its way is
 	// followed up after midnight too.
-	if p.Reversal && !rec.open() && legs[0].Parsed.Date != h.now().Format("20060102") {
+	if p.whole() && !rec.open() && legs[0].Parsed.Date != h.now().Format("20060102") {
 		h.logf("zvt: reversal refused: the payment is not from today")
 		return no(declineUnknownOriginal)
 	}
 	terms := make([]terminal, len(legs))
 	for i, l := range legs {
-		if terms[i], dc = h.terminalForLeg(l, p.ReaderID, p.Reversal); dc != "" {
+		if terms[i], dc = h.terminalForLeg(l, p.ReaderID, p.whole()); dc != "" {
 			return no(dc)
 		}
 	}
@@ -175,13 +186,16 @@ func (h Host) refund(ev event) Result {
 		if at >= 0 && rec.Legs[at].State == legDone {
 			continue
 		}
-		e := h.refundLeg(ctx, end, &rec, at, l, terms[i], p.Reversal, h.config(num, pw))
+		e := h.refundLeg(ctx, end, &rec, at, l, terms[i], p, h.config(num, pw))
 		switch e.kind {
 		case endPaid:
 			receipts = append(receipts, e.receipts...)
 		case endUnknown:
 			return unknown(p.Amount, cur, e.last)
 		default:
+			if p.Void {
+				return no(voidCode(e), e.receipts...)
+			}
 			return no(refundCode(e), e.receipts...)
 		}
 	}
@@ -255,9 +269,65 @@ func refundCode(e ending) string {
 	return e.code
 }
 
+// Codes of chapter 10 that a reversal ends with.
+const (
+	codeNotPossible     = 0x83 // function not possible
+	codeAlreadyReversed = 0xB4
+)
+
+// voidCode is refundCode for a void. void_not_possible lets the till offer a
+// refund to the card, so it is only said when the terminal looked at the
+// reversal and refused it, or when nothing showed that the receipt number is
+// still this payment's. Which refusal means "the day end was done" is not in the
+// specification (B5 is only "reversal not possible").
+func voidCode(e ending) string {
+	switch {
+	case e.kind == endRefused && e.raw == codeAlreadyReversed:
+		return declineAlreadyRefunded
+	case e.kind == endRefused && (e.code == declineGeneric || e.raw == codeNotPossible), e.code == declineVoidNotPossible:
+		return declineVoidNotPossible
+	}
+	return refundCode(e)
+}
+
+// stillThisPayment asks, just before a void is sent, whether the receipt number
+// can still be this payment's: the numbers may start again after a day end, and
+// then the same number is another customer's payment. 06 30 carries the amount
+// too, which the terminal compares (2.9), but amounts repeat. The terminal's
+// last transaction (06 20) must not lie before this payment, and none of the
+// till's own later payments may have a lower number. What is left (other tills'
+// payments passed the number again on the same day, one with the same number and
+// amount) shows only afterwards, in BMP 37: see refundLeg.
+func (h Host) stillThisPayment(ctx clockCtx, c *zvt.Client, slot int, ref zvt.TxnRef, amount int64) error {
+	last, err := c.LastTransaction(ctx)
+	switch {
+	case err != nil:
+		return fmt.Errorf("no last transaction: %v", err)
+	case last == nil:
+		return errors.New("no last transaction")
+	case last.TerminalID != "" && last.TerminalID != ref.TerminalID:
+		return errors.New("another terminal answers")
+	case last.Trace < ref.Trace, last.HasReceipt && last.Receipt < ref.Receipt, last.Date != "" && last.Date != ref.Date[4:]:
+		return errors.New("the terminal's numbers started again")
+	case last.Trace == ref.Trace && (last.Amount != amount || !last.HasReceipt || last.Receipt != ref.Receipt):
+		return errors.New("the last transaction has this trace and is another payment")
+	}
+	l, err := h.loadAttempts(slot)
+	if err != nil {
+		return err
+	}
+	for _, a := range l.List {
+		o, ok := zvt.ParseTransactionRef(a.Card.Ref)
+		if ok && o.TerminalID == ref.TerminalID && o.Trace > ref.Trace && o.Receipt <= ref.Receipt {
+			return errors.New("a later payment has a lower number")
+		}
+	}
+	return nil
+}
+
 // refundLeg pays one leg back, or finds out what became of it. at is its index
 // in rec, -1 for a new one. rec is kept in step with the storage.
-func (h Host) refundLeg(ctx clockCtx, end time.Time, rec *refundRec, at int, l planLeg, t terminal, reversal bool, cfg zvt.Config) ending {
+func (h Host) refundLeg(ctx clockCtx, end time.Time, rec *refundRec, at int, l planLeg, t terminal, p payload, cfg zvt.Config) ending {
 	if at < 0 && ctx.Err() != nil {
 		return ending{kind: endNotSent, code: declineNoTime}
 	}
@@ -284,7 +354,7 @@ func (h Host) refundLeg(ctx clockCtx, end time.Time, rec *refundRec, at int, l p
 		}
 	}
 	op := &attempt{ID: rec.ID, Slot: t.Slot, Amount: l.Amount}
-	if reversal {
+	if p.whole() {
 		op.Orig, op.OrigID = l.Parsed.Trace, l.Parsed.TerminalID
 	}
 	if at >= 0 {
@@ -293,15 +363,29 @@ func (h Host) refundLeg(ctx clockCtx, end time.Time, rec *refundRec, at int, l p
 	j := &job{op: op, t: t, owner: fmt.Sprintf("refund:%s:%s:%d", rec.ID, l.Ref, l.Amount), lease: ls, end: end}
 	j.save = h.legSaveOf(rec, l, j)
 	var e ending
+	var unsure error
 	if at >= 0 {
 		e = h.goOn(ctx, j, cfg)
 	} else {
 		e = h.start(ctx, j, cfg, func(c *zvt.Client) (*zvt.Result, error) {
-			if reversal {
+			if p.Void {
+				if unsure = h.stillThisPayment(ctx, c, t.Slot, l.Parsed, l.Amount); unsure != nil {
+					return nil, errNotSent
+				}
+			}
+			if p.whole() {
 				return c.Reverse(ctx, zvt.ReversalOpts{Receipt: l.Parsed.Receipt, Amount: &l.Amount})
 			}
 			return c.Refund(ctx, l.Amount)
 		})
+	}
+	if unsure != nil && e.kind == endNotSent {
+		h.logf("zvt: not reversed, the receipt number may be another payment's by now: %v", unsure)
+		e.code = declineVoidNotPossible
+	}
+	if e.kind == endPaid && e.info != nil && op.Orig > 0 && e.info.OrigTrace != 0 && e.info.OrigTrace != op.Orig {
+		h.logf("zvt: the terminal reversed the payment with trace %d, asked for %d", e.info.OrigTrace, op.Orig)
+		e = ending{last: e.info}
 	}
 	if e.kind == endPaid && e.info != nil && e.info.Amount != 0 && e.info.Amount != l.Amount {
 		h.logf("zvt: the terminal paid back %d, asked for %d", e.info.Amount, l.Amount)

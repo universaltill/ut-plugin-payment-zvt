@@ -4,7 +4,7 @@
 (`scripts/validate.sh` checks the module's imports). It uses published scheme test numbers only (`4111111111111111`).
 
 ```
-go run ./cmd/zvt-sim serve -h                 # flags: -addr (default 127.0.0.1:20007), -outcome, -password, -honour-abort, -delay, -auto-reverse, -v
+go run ./cmd/zvt-sim serve -h                 # flags: -addr (default 127.0.0.1:20007), -outcome, -refund-outcome, -password, -honour-abort, -delay, -auto-reverse, -v
 go run ./cmd/zvt-sim serve -v                 # prints every decoded APDU
 go run ./cmd/zvt-sim client status|authorise|reversal|refund|last|totals|eod [-print]
 ```

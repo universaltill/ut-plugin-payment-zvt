@@ -288,6 +288,32 @@ func TestHostApprovedSaleRefundAndReversal(t *testing.T) {
 	wantDecline(t, h.fire("payment.zvt.refund", "ref-2", map[string]any{"amount": 100, "currency": "eur"}), "unknown_original_payment")
 }
 
+// The full refund of today's sale as a cancellation, before and after the day end (ut-docs#8965).
+func TestHostVoid(t *testing.T) {
+	p := startSim(t, sim.Config{Outcome: sim.Approved})
+	h := install(t, "com.test.zvt.void")
+	h.terminal(1, p)
+	h.set("password", "987654")
+	h.sync()
+	void := func(id, ref string) answer {
+		return h.fire("payment.zvt.refund", id, map[string]any{"amount": 700, "currency": "eur", "void": true,
+			"original_payments": []map[string]any{{"transaction_ref": ref, "amount": 700, "tip_amount": 0, "refunded_amount": 0}}})
+	}
+	a := h.authorize("req-1", 700)
+	wantApproved(t, a)
+	wantApproved(t, void("v-1:void", a.str("transaction_ref")))
+	if n, _ := p.term.OpenTotal(); n != 0 {
+		t.Fatal("not cancelled on the terminal")
+	}
+	b := h.authorize("req-2", 700)
+	wantApproved(t, b)
+	p.term.DayEnd(false)
+	wantDecline(t, void("v-2:void", b.str("transaction_ref")), "void_not_possible")
+	if p.term.Count(0x06, 0x31) != 0 {
+		t.Fatal("a refund to the card was sent by itself")
+	}
+}
+
 func TestHostDeclinedAndOffline(t *testing.T) {
 	p := startSim(t, sim.Config{Outcome: sim.Declined})
 	h := install(t, "com.test.zvt.decline")

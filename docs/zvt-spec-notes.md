@@ -41,6 +41,7 @@ Nothing is copied from the spec and the PDFs are not committed (no stated redist
 ## UNVERIFIED on a real terminal
 
 - Default password `000000`; whether a terminal insists on registration.
+- Whether receipt numbers start again after a day end, and which code (B5, 6C or another) a reversal gets then. The checks of `void` (docs/architecture.md) assume they may.
 - Whether `06 20` repeats a payment whose completion was lost, what it returns after an automatic reversal and after an end-of-day, and whether every terminal has it.
 - In which steps `06 B0` is taken; whether `84 xx` or silence comes when it is not.
 - Whether a terminal keeps a payment alive when the socket stays open and unread between two calls; more than one ECR connection at a time.
