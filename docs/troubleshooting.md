@@ -3,7 +3,7 @@
 | Cashier sees / decline code | Meaning | What to do |
 |---|---|---|
 | `outcome_unknown` on a payment | The command was sent and there was no clear end. It may have been charged. | Look at the terminal's receipt or journal and compare amount and time (`terminal_last` in the log helps). Asking again never charges twice. If the terminal charged and the sale is given up, reverse on the terminal. Never take a second card payment first. |
-| `outcome_unknown` on a refund | The refund was sent and its result was not seen. It is never sent twice. | While the customer is still at the terminal, try again: the till reads on. Otherwise check the terminal's receipt; a manager closes it on the till. |
+| `outcome_unknown` on a refund | The refund was sent and its result was not seen. It is not sent again while its result is open. | Try again **once**, with nothing changed: the till reads on. A further try can start a new refund if the terminal has refused the first one meanwhile. Then follow "If a refund is not confirmed" in [first-day.md](first-day.md). |
 | `refund_denied` | The terminal refused the refund. No money was sent back. | Another card or another way. |
 | `refund_partial` | One card was paid back, another one not. | Try again: only the missing part is sent. |
 | `reader_timeout` | Nobody paid in time and the terminal confirmed the stop. Nothing was charged. | Pay again. |
