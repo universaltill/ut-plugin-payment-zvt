@@ -33,10 +33,13 @@ Stop at the first result marked **STOP** and call us. Never repeat a payment whi
 | 7 | Terminal off, then pay. | Till: card reader not connected, nothing charged. | |
 | 8 | **Cut network.** Start 1.00. When the terminal asks for the card, switch off the **till's** Wi-Fi, then hold the card to the terminal. | Till: may have been charged, do not take another payment. It must **not** say "declined" or "paid". (STOP if it does.) | |
 | 9 | Wi-Fi on. Look at the terminal's slip or journal: was the payment made, or taken back by the terminal? | Write down which, and after how many seconds. A manager closes it on the till with that answer. | |
+| 9a | **Taken back by itself.** Sell for 2.00 with Split: 1.00 by card, paid; then the second 1.00 by card, cancel it on the terminal. | The terminal takes the first 1.00 back by itself (slip: Storno). If the till reports a payment that is not confirmed: keep both slips and write down their receipt and trace numbers. | |
+| 9b | On the terminal, cancel (Storno) the first payment of 9a once more, by its receipt number. | The terminal refuses, because it is already cancelled. Write down its text and code. | |
 | 10 | Day end on the terminal. Compare its total with the till's card total. | Equal. | |
 | 11 | Next morning: both on, no settings touched, pay 0.01. | Paid. If not: has the terminal's address changed? | |
 
 Afterwards cancel or refund every test payment that is still open, and check it on the terminal's journal.
+**Never both:** a payment that was cancelled on the terminal must not be refunded on the till with the card or in cash as well. Write its receipt number down for us.
 
 **Write down also:** terminal model and software version, terminal ID (TID), IP address, port, who the provider is, whether slips and receipt numbers start again at 1 after the day end
 (needed before the till may cancel payments by itself), photos of any error text. Never photograph a card or a full card number.
@@ -45,15 +48,26 @@ Afterwards cancel or refund every test payment that is still open, and check it 
 
 The till says that the refund is not confirmed, or "This refund was not sent. An earlier refund of this sale was never confirmed".
 The second one also comes after a manager has entered that nothing was refunded: this version of the plugin still counts the unclear refund and refuses a new one.
+These steps need till v0.46.0 or later (Settings shows the version). On an older till go to step 7 at once.
+**After a payment was cancelled by hand on the terminal, never refund it on the till**, not to the card and not in cash: the customer would be paid twice. Only step 6 records it.
+**If anything here is not clear, go to step 7. A customer who waits is better than a customer who is paid twice.**
 
-1. **Do not refund again on the till, and give no cash.**
-2. Look in the terminal's journal or at its slips: is there a refund or a cancellation of this payment, with this amount and time?
-3. **There is none:** make it once on the terminal, for exactly the amount the till was asked to refund. The whole payment, on the same day and before the terminal's day end: cancel it
-   (Storno) with the receipt number of the payment. In every other case: refund (Gutschrift), with the customer's card. Keep the slip.
-4. A manager opens Settings > Payments > **Payments needing attention** on the same till and enters what the terminal now shows as refunded for this payment, in total. A cancelled
+1. **Give no cash and start no other refund.** Only while the till says "not confirmed": tap Refund again on the same screen, with nothing changed. The till then only asks the terminal
+   what happened; it does not send the refund a second time. If it now says refunded, you are done.
+2. Look at the terminal's screen. If it still asks for the card or is working, the refund can still go through: finish it or cancel it there. Wait until the terminal shows its normal
+   screen, and then one more minute.
+3. Look in the terminal's journal **and** at its slips for a cancellation (Storno) of this payment's receipt number, and for any refund (Gutschrift) of this amount since the payment.
+   **The time does not matter**: somebody may have done it by hand earlier or later. After a day end the journal can be empty, which proves nothing: use the slips and the day-end report.
+   - There is one, and it is surely for this payment: go to step 6.
+   - There is one you cannot explain, the terminal took it back itself afterwards, or the slips do not show it clearly: go to step 7.
+   - There is surely none: go on.
+4. Look at this sale on **every** till: was it already returned, in cash too? If yes, go to step 7.
+5. Make the refund **once** on the terminal, for exactly the amount the till was asked to refund. The whole payment, on the same day and before the terminal's day end: cancel it (Storno)
+   with the receipt number of the payment. In every other case: refund (Gutschrift), with the customer's card. Keep the slip. If the terminal refuses, go to step 7.
+6. A manager opens Settings > Payments > **Payments needing attention** on the same till and enters what the terminal now shows as refunded for this payment, in total. A cancelled
    payment counts with its whole amount. If a 0 was entered before: open **Refunds a manager decided** at the end of that list and enter the new total there.
    The till then records the return and sends nothing to the terminal.
-5. The terminal refuses too, or you are not sure what its journal shows: enter nothing, write down the text and the time, and call us.
+7. Refund nothing and enter nothing. Write down the texts, the times and the receipt number, keep the slips, and call us.
 
 ## If it does not connect
 

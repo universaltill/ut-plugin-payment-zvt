@@ -33,10 +33,13 @@ Beim ersten Ergebnis mit **STOPP** aufhören und uns anrufen. Nie eine Zahlung w
 | 7 | Terminal ausschalten, dann bezahlen. | Kasse: Terminal nicht verbunden, nichts belastet. | |
 | 8 | **Netzwerk trennen.** 1,00 starten. Wenn das Terminal die Karte verlangt, das WLAN **der Kasse** ausschalten, dann die Karte an das Terminal halten. | Kasse: Die Karte wurde vielleicht belastet, keine weitere Zahlung annehmen. Sie darf **nicht** „abgelehnt“ oder „bezahlt“ sagen. (Sonst STOPP.) | |
 | 9 | WLAN einschalten. Im Beleg oder Journal des Terminals nachsehen: Wurde die Zahlung gemacht oder vom Terminal zurückgenommen? | Aufschreiben, was davon und nach wie vielen Sekunden. Ein Manager schließt sie mit dieser Antwort an der Kasse ab. | |
+| 9a | **Von selbst zurückgenommen.** Für 2,00 mit geteilter Zahlung (englisch: Split) verkaufen: 1,00 mit Karte, bezahlt; dann die zweiten 1,00 mit Karte am Terminal abbrechen. | Das Terminal nimmt die ersten 1,00 von selbst zurück (Beleg: Storno). Meldet die Kasse eine nicht bestätigte Zahlung: beide Belege aufheben und ihre Beleg- und Trace-Nummern aufschreiben. | |
+| 9b | Am Terminal die erste Zahlung aus 9a mit ihrer Belegnummer noch einmal stornieren. | Das Terminal lehnt ab, weil sie schon storniert ist. Text und Code aufschreiben. | |
 | 10 | Kassenschnitt am Terminal. Die Summe mit der Kartensumme der Kasse vergleichen. | Gleich. | |
 | 11 | Am nächsten Morgen: beide einschalten, nichts verstellen, 0,01 bezahlen. | Bezahlt. Wenn nicht: Hat sich die Adresse des Terminals geändert? | |
 
 Danach jede noch offene Testzahlung stornieren oder erstatten und im Journal des Terminals prüfen.
+**Nie beides:** Eine Zahlung, die am Terminal storniert wurde, darf an der Kasse nicht noch einmal auf die Karte oder bar erstattet werden. Ihre Belegnummer für uns aufschreiben.
 
 **Außerdem aufschreiben:** Modell und Softwarestand des Terminals, Terminal-ID (TID), IP-Adresse, Port, Anbieter, ob die Belegnummern nach dem Kassenschnitt wieder bei 1 anfangen
 (das muss bekannt sein, bevor die Kasse selbst stornieren darf), Fotos von Fehlertexten. Nie eine Karte oder eine ganze Kartennummer fotografieren.
@@ -46,16 +49,28 @@ Danach jede noch offene Testzahlung stornieren oder erstatten und im Journal des
 Die Kasse sagt, dass die Erstattung nicht bestätigt ist, oder: „Diese Erstattung wurde nicht gesendet. Eine frühere Erstattung dieses Verkaufs wurde nie bestätigt“
 (englisch: "This refund was not sent. An earlier refund of this sale was never confirmed"). Die zweite Meldung kommt auch, nachdem ein Manager eingetragen hat, dass nichts
 erstattet wurde: Diese Version des Plugins zählt die unklare Erstattung weiter mit und lehnt eine neue ab.
+Diese Schritte brauchen die Kasse ab Version 0.46.0 (die Version steht in den Einstellungen). Bei einer älteren Kasse sofort weiter mit Schritt 7.
+**Wurde eine Zahlung am Terminal von Hand storniert, erstatten Sie sie nie an der Kasse**, weder auf die Karte noch bar: Der Kunde bekäme sein Geld doppelt. Nur Schritt 6 zeichnet sie auf.
+**Ist hier irgendetwas unklar, weiter mit Schritt 7. Ein Kunde, der wartet, ist besser als ein Kunde, der sein Geld doppelt bekommt.**
 
-1. **An der Kasse nicht noch einmal erstatten und kein Bargeld auszahlen.**
-2. Im Journal oder auf den Belegen des Terminals nachsehen: Gibt es zu dieser Zahlung eine Gutschrift oder ein Storno mit diesem Betrag und dieser Uhrzeit?
-3. **Es gibt keine:** Die Erstattung einmal am Terminal machen, genau über den Betrag, den die Kasse erstatten sollte. Die ganze Zahlung, am selben Tag und vor dem Kassenschnitt des
-   Terminals: Storno mit der Belegnummer der Zahlung. In allen anderen Fällen: Gutschrift mit der Karte des Kunden. Den Beleg aufheben.
-4. Ein Manager öffnet an derselben Kasse Einstellungen > Zahlungen > **Zahlungen mit Handlungsbedarf** (englisch: Payments needing attention) und trägt ein, wie viel das Terminal jetzt
+1. **Kein Bargeld auszahlen und keine andere Erstattung beginnen.** Nur solange die Kasse „nicht bestätigt“ meldet: auf demselben Bildschirm, ohne etwas zu ändern, noch einmal auf
+   „Erstatten“ (englisch: Refund) tippen. Die Kasse fragt dann nur das Terminal, was passiert ist; sie sendet die Erstattung nicht ein zweites Mal. Meldet sie jetzt „erstattet“, sind Sie fertig.
+2. Auf die Anzeige des Terminals sehen. Verlangt es noch die Karte oder arbeitet es noch, kann die Erstattung noch durchgehen: dort beenden oder abbrechen. Warten, bis das Terminal
+   seine normale Anzeige zeigt, und danach noch eine Minute.
+3. Im Journal des Terminals **und** auf seinen Belegen suchen: ein Storno zur Belegnummer dieser Zahlung und jede Gutschrift über diesen Betrag seit der Zahlung.
+   **Die Uhrzeit spielt keine Rolle**: Jemand kann es früher oder später von Hand gemacht haben. Nach einem Kassenschnitt kann das Journal leer sein, das beweist nichts: die Belege und den
+   Bericht des Kassenschnitts benutzen.
+   - Es gibt so einen Vorgang, und er gehört sicher zu dieser Zahlung: weiter mit Schritt 6.
+   - Es gibt einen, den Sie nicht erklären können, das Terminal hat ihn danach selbst zurückgenommen, oder die Belege zeigen es nicht klar: weiter mit Schritt 7.
+   - Es gibt sicher keinen: weiter.
+4. Diesen Verkauf an **jeder** Kasse ansehen: Wurde er schon zurückgegeben, auch bar? Wenn ja, weiter mit Schritt 7.
+5. Die Erstattung **einmal** am Terminal machen, genau über den Betrag, den die Kasse erstatten sollte. Die ganze Zahlung, am selben Tag und vor dem Kassenschnitt des Terminals: Storno mit
+   der Belegnummer der Zahlung. In allen anderen Fällen: Gutschrift mit der Karte des Kunden. Den Beleg aufheben. Lehnt das Terminal ab, weiter mit Schritt 7.
+6. Ein Manager öffnet an derselben Kasse Einstellungen > Zahlungen > **Zahlungen mit Handlungsbedarf** (englisch: Payments needing attention) und trägt ein, wie viel das Terminal jetzt
    für diese Zahlung insgesamt als erstattet zeigt. Eine stornierte Zahlung zählt mit ihrem ganzen Betrag. Wurde vorher schon 0 eingetragen: am Ende dieser Liste
    **Von einem Manager entschiedene Erstattungen** (englisch: Refunds a manager decided) öffnen und dort die neue Summe eintragen.
    Die Kasse zeichnet die Rückgabe dann auf und sendet nichts an das Terminal.
-5. Auch das Terminal lehnt ab, oder Sie sind nicht sicher, was sein Journal zeigt: nichts eintragen, Text und Uhrzeit aufschreiben und uns anrufen.
+7. Nichts erstatten und nichts eintragen. Meldungen, Uhrzeiten und Belegnummer aufschreiben, die Belege aufheben und uns anrufen.
 
 ## Wenn keine Verbindung zustande kommt
 

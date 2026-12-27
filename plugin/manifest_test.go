@@ -169,3 +169,17 @@ func TestNeedsTheTillThatGivesTheCardWait(t *testing.T) {
 		t.Fatalf("min_pos_version %q", m.MinPOS)
 	}
 }
+
+// A void after a cancellation typed in on the terminal can pay the customer
+// twice (terminal answers B5 instead of B4), so the till must not be told to send
+// one yet (ut-docs#8965). Remove this test only together with that fix and after
+// row 8 of docs/real-terminal-test-plan.md.
+func TestManifestDoesNotOfferSameDayVoid(t *testing.T) {
+	raw, err := os.ReadFile("../manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "same_day_void") {
+		t.Fatal("manifest.json declares same_day_void")
+	}
+}
