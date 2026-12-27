@@ -4,7 +4,7 @@ German: [staff-card.de.md](staff-card.de.md). Keep it beside the till. Set-up an
 
 **Morning.** Switch the terminal on and wait for its payment screen. Then the till. Watch the first card payment: the amount must appear on the terminal by itself.
 
-**Taking a payment.** Tap Pay and then **Card (ZVT terminal)**. Never the plain **Card** button: it records the sale as paid at once, without any terminal. Compare the amount on the terminal with the till. Hand over the goods only when the till says paid. Keep the merchant's slip.
+**Taking a payment.** Tap Pay and then **Card (ZVT terminal)**. If a plain **Card** button is there too, do not use it and tell a manager: it records the sale as paid without any terminal. Compare the amount on the terminal with the till. Hand over the goods only when the till says paid. Keep the merchant's slip.
 
 | The till says | Was the card charged? | Do this |
 |---|---|---|
@@ -15,13 +15,13 @@ German: [staff-card.de.md](staff-card.de.md). Keep it beside the till. Set-up an
 | Any other text, or the till was restarted during a payment | **Not known** | Take no money. Call a manager. |
 
 **Plan B: no connection.** Only if the till said clearly that nothing was charged. Never for a payment that is not clear.
-1. On the till: Pay > **Card reader** (never plain Card), and under "Which reader?" choose the terminal by hand. If that question does not appear, stop and call a manager.
+1. On the till: Pay > **Card reader**, and under "Which reader?" choose the terminal by hand. If that question does not appear, stop and call a manager. Once the customer has paid on the terminal and the slip says approved, the manager can use Pay > **Card by hand** with the PIN, instead of step 3.
 2. The terminal must show its normal screen, with no payment from the till on it. Type the amount into the terminal yourself. The customer pays.
 3. Tap **Paid** only if the slip says approved. Tap **Declined** only if the terminal clearly says declined or cancelled. No slip, or not clear: **tap neither**, take no money, look in the terminal's journal, call a manager.
 
 **Refund.** On the till, from the receipt. The terminal asks for the customer's card.
 - **Never both:** a payment that was cancelled on the terminal is never refunded on the till as well, not to the card and not in cash.
-- **Refused:** no cash, no second try, call a manager. The manager checks the paper list and the terminal's journal first. After a Storno by hand, the slip number goes on the list and nobody taps Refund for that sale again.
+- **Refused:** no cash, no second try, call a manager. The manager checks the paper list and the terminal's journal first. After a Storno by hand, the slip number goes on the list and the manager records it on the till at once: open the refund of that sale, then **Already paid back on the card terminal**. That sends nothing to the terminal. Nobody taps Refund for that sale again.
 - "Not confirmed": tap Refund again **once**, with nothing changed. Then no further tap and no cash: call a manager. The manager follows the first-day sheet.
 - Paid with plan B: call a manager. First look for an earlier return on the till and for a Storno or Gutschrift in the terminal's journal. Then refund by hand on the terminal, **once**. Clear: record it on the till at once, with the same way of paying. Not clear: do not repeat it, do not record it, call us.
 

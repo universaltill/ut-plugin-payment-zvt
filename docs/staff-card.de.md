@@ -4,7 +4,7 @@ Englisch: [staff-card.md](staff-card.md). Neben die Kasse legen. Einrichtung und
 
 **Morgens.** Das Terminal einschalten und auf seine Zahlungsanzeige warten. Dann die Kasse. Bei der ersten Kartenzahlung hinsehen: Der Betrag muss von selbst am Terminal erscheinen.
 
-**Bezahlen.** An der Kasse auf „Bezahlen“ (Pay) und dann **Karte (ZVT-Terminal)** (Card (ZVT terminal)) tippen. Nie die einfache Taste **Karte** (Card): Sie bucht den Verkauf sofort als bezahlt, ohne Terminal. Den Betrag am Terminal mit der Kasse vergleichen. Die Ware erst herausgeben, wenn die Kasse „bezahlt“ meldet. Den Händlerbeleg aufheben.
+**Bezahlen.** An der Kasse auf „Bezahlen“ (Pay) und dann **Karte (ZVT-Terminal)** (Card (ZVT terminal)) tippen. Ist auch eine einfache Taste **Karte** (Card) da, nicht benutzen und einem Manager Bescheid sagen: Sie bucht den Verkauf als bezahlt, ohne Terminal. Den Betrag am Terminal mit der Kasse vergleichen. Die Ware erst herausgeben, wenn die Kasse „bezahlt“ meldet. Den Händlerbeleg aufheben.
 
 | Die Kasse sagt | Wurde die Karte belastet? | Das tun |
 |---|---|---|
@@ -15,13 +15,13 @@ Englisch: [staff-card.md](staff-card.md). Neben die Kasse legen. Einrichtung und
 | Jeder andere Text, oder die Kasse wurde während einer Zahlung neu gestartet | **Nicht bekannt** | Kein Geld annehmen. Einen Manager rufen. |
 
 **Plan B: keine Verbindung.** Nur wenn die Kasse klar gesagt hat, dass nichts belastet wurde. Nie bei einer unklaren Zahlung.
-1. An der Kasse: Bezahlen (Pay) > **Kartenleser** (Card reader, nie die einfache Taste Karte), und bei „Which reader?“ das Terminal von Hand wählen. Erscheint diese Frage nicht: aufhören und einen Manager rufen.
+1. An der Kasse: Bezahlen (Pay) > **Kartenleser** (Card reader), und bei „Which reader?“ das Terminal von Hand wählen. Erscheint diese Frage nicht: aufhören und einen Manager rufen. Hat der Kunde am Terminal bezahlt und zeigt der Beleg „genehmigt“, kann der Manager statt Schritt 3 Bezahlen > **Karte von Hand** (Card by hand) mit seiner PIN benutzen.
 2. Das Terminal muss seine normale Anzeige zeigen, ohne eine Zahlung von der Kasse. Den Betrag selbst am Terminal eintippen. Der Kunde bezahlt.
 3. Auf „Bezahlt“ (**Paid**) nur tippen, wenn der Beleg „genehmigt“ zeigt. Auf „Abgelehnt“ (**Declined**) nur, wenn das Terminal klar „abgelehnt“ oder „abgebrochen“ zeigt. Kein Beleg oder unklar: **nichts davon tippen**, kein Geld annehmen, im Journal des Terminals nachsehen, einen Manager rufen.
 
 **Erstattung.** An der Kasse, vom Beleg aus. Das Terminal verlangt die Karte des Kunden.
 - **Nie beides:** Eine Zahlung, die am Terminal storniert wurde, wird an der Kasse nie noch einmal erstattet, weder auf die Karte noch bar.
-- **Abgelehnt:** kein Bargeld, kein zweiter Versuch, einen Manager rufen. Der Manager prüft zuerst die Liste auf Papier und das Journal des Terminals. Nach einem Storno von Hand kommt die Belegnummer in die Liste, und niemand tippt für diesen Verkauf noch einmal auf „Erstatten“.
+- **Abgelehnt:** kein Bargeld, kein zweiter Versuch, einen Manager rufen. Der Manager prüft zuerst die Liste auf Papier und das Journal des Terminals. Nach einem Storno von Hand kommt die Belegnummer in die Liste, und der Manager trägt es sofort an der Kasse ein: die Erstattung dieses Verkaufs öffnen, dann **Am Kartenterminal schon zurückgezahlt** (Already paid back on the card terminal). Das sendet nichts an das Terminal. Niemand tippt für diesen Verkauf noch einmal auf „Erstatten“.
 - „Nicht bestätigt“: **einmal** noch auf „Erstatten“ (Refund) tippen, ohne etwas zu ändern. Danach nicht mehr tippen und kein Bargeld geben: einen Manager rufen. Der Manager folgt dem Blatt
   für den ersten Tag.
 - Mit Plan B bezahlt: einen Manager rufen. Zuerst an der Kasse nach einer früheren Rückgabe und im Journal des Terminals nach einem Storno oder einer Gutschrift suchen. Dann von Hand am Terminal erstatten, **einmal**. Klar: sofort an der Kasse aufzeichnen, mit derselben Zahlungsart. Unklar: nicht wiederholen, nichts aufzeichnen, uns anrufen.
