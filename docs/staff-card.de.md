@@ -4,7 +4,7 @@ Englisch: [staff-card.md](staff-card.md). Neben die Kasse legen. Einrichtung und
 
 **Morgens.** Das Terminal einschalten und auf seine Zahlungsanzeige warten. Dann die Kasse. Bei der ersten Kartenzahlung hinsehen: Der Betrag muss von selbst am Terminal erscheinen.
 
-**Bezahlen.** An der Kasse auf „Bezahlen“ (Pay) und dann **Karte (ZVT-Terminal)** tippen. Nie die einfache Taste **Karte** (Card): Sie bucht den Verkauf sofort als bezahlt, ohne Terminal. Den Betrag am Terminal mit der Kasse vergleichen. Die Ware erst herausgeben, wenn die Kasse „bezahlt“ meldet. Den Händlerbeleg aufheben.
+**Bezahlen.** An der Kasse auf „Bezahlen“ (Pay) und dann **Karte (ZVT-Terminal)** (Card (ZVT terminal)) tippen. Nie die einfache Taste **Karte** (Card): Sie bucht den Verkauf sofort als bezahlt, ohne Terminal. Den Betrag am Terminal mit der Kasse vergleichen. Die Ware erst herausgeben, wenn die Kasse „bezahlt“ meldet. Den Händlerbeleg aufheben.
 
 | Die Kasse sagt | Wurde die Karte belastet? | Das tun |
 |---|---|---|
