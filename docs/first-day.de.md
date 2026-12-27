@@ -46,7 +46,7 @@ Beim ersten Ergebnis mit **STOPP** aufhören und uns anrufen. Nie eine Zahlung w
 | 3 | Für 1,00 verkaufen, am Terminal abbrechen. | Kasse: abgebrochen, nichts belastet, der Warenkorb ist noch da. | |
 | 4 | Noch einmal bezahlen, an der Kasse auf „Abbrechen“ tippen. | Das Terminal hört auf, der Warenkorb ist noch da. | |
 | 5 | Anzeige des Terminals 6 Minuten aus lassen, dann bezahlen. | Das Terminal wacht auf und zeigt den Betrag. Wenn nicht: von Hand wecken, noch einmal bezahlen, aufschreiben. | |
-| 6 | Zwei Zahlungen über 1,00 direkt nacheinander. | Beide bezahlt, zwei Belege. | |
+| 6 | Zwei Zahlungen über 1,00 direkt nacheinander, die zweite mit einer girocard. Die zweite nicht stornieren: Sie wird für Nr. 12 gebraucht. | Beide bezahlt, zwei Belege. | |
 | 7 | Terminal ausschalten, dann bezahlen. | Kasse: Terminal nicht verbunden, nichts belastet. | |
 | 8 | **Netzwerk trennen.** 1,00 starten. Wenn das Terminal die Karte verlangt, das WLAN **der Kasse** ausschalten, dann die Karte an das Terminal halten. | Kasse: Die Karte wurde vielleicht belastet, keine weitere Zahlung annehmen. Sie darf **nicht** „abgelehnt“ oder „bezahlt“ sagen. (Sonst STOPP.) | |
 | 9 | WLAN einschalten. Warten, bis das Terminal seine normale Anzeige zeigt, dann noch eine Minute. Beleg **und** Journal ansehen: Wurde die Zahlung gemacht oder vom Terminal zurückgenommen? | Beleg und Journal stimmen überein, und die Antwort ist klar. Aufschreiben, was davon und nach wie vielen Sekunden. Danach folgt ein Manager dem Abschnitt „Wenn eine Zahlung nicht klar ist“ weiter unten. | |
@@ -54,8 +54,9 @@ Beim ersten Ergebnis mit **STOPP** aufhören und uns anrufen. Nie eine Zahlung w
 | 9b | Am Terminal die erste Zahlung aus 9a mit ihrer Belegnummer noch einmal stornieren. | Das Terminal lehnt ab, weil sie schon storniert ist. Text und Code aufschreiben. (Nimmt es das Storno an: STOPP, uns anrufen.) | |
 | 10 | Kassenschnitt am Terminal. Die Summe mit der Kartensumme der Kasse vergleichen. | Gleich, oder jeder Unterschied ist erklärt: ein Storno von Hand aus Nr. 2, das kein Manager an der Kasse eingetragen hat, oder die Zahlung aus Nr. 8, wenn die Kasse sie nicht gebucht hat. | |
 | 11 | Am nächsten Morgen: beide einschalten, nichts verstellen, 0,01 bezahlen. | Bezahlt. Wenn nicht: Hat sich die Adresse des Terminals geändert? | |
+| 12 | **Erstattung nach dem Kassenschnitt.** Am nächsten Morgen, mit einer girocard: Ein Manager erstattet die zweite Zahlung aus Nr. 6 an der Kasse, einmal. | Entweder erstattet das Terminal auf die Karte: fertig. Oder es lehnt ab: Die Kasse zeigt, dass die Rückerstattung abgelehnt wurde, und bucht nichts. Text und Code des Terminals aufschreiben. Beleg und Journal des Terminals ansehen: keine Gutschrift und kein Storno dieser Zahlung. Erst dann auf derselben Anzeige bei **Erstattung auf** (Refund to) **Bar** (Cash) wählen, einmal auf „Erstatten“ (Refund) tippen und 1,00 aus der Kassenlade nehmen. Die Kasse bucht eine Rückgabe, und der Beleg ist signiert wie jeder andere. (STOPP, wenn das Terminal eine Gutschrift zeigt, obwohl die Kasse „abgelehnt“ gemeldet hat. Meldet die Kasse „nicht bestätigt“: kein Bargeld, weiter mit dem Abschnitt über nicht bestätigte Erstattungen unten.) | |
 
-Danach jede noch offene Testzahlung stornieren oder erstatten und im Journal des Terminals prüfen.
+Danach jede noch offene Testzahlung stornieren oder erstatten (die zweite aus Nr. 6 erst mit Nr. 12) und im Journal des Terminals prüfen.
 **Nie beides:** Eine Zahlung, die am Terminal storniert wurde, darf an der Kasse nicht noch einmal auf die Karte oder bar erstattet werden. Ihre Belegnummer für uns aufschreiben.
 
 **Außerdem aufschreiben:** Modell und Softwarestand des Terminals, Terminal-ID (TID), IP-Adresse, Port, Anbieter, ob die Belegnummern nach dem Kassenschnitt wieder bei 1 anfangen
@@ -74,6 +75,8 @@ Danach jede noch offene Testzahlung stornieren oder erstatten und im Journal des
 | Nr. 9b: Das Terminal nimmt das zweite Storno an | **Nein.** Der Kunde könnte das Geld zweimal bekommen. |
 | Irgendein **STOPP**, ein abweichender Betrag, zwei Belastungen für eine Zahlung oder eine ganze Kartennummer auf einem Beleg | **Nein.** Das Terminal von Hand benutzen (Plan B auf der Karte für das Personal) und uns anrufen. |
 | Nr. 11: am Morgen keine Verbindung | Mit Plan B starten. Die Adresse des Terminals prüfen, dann uns anrufen. |
+| Nr. 12: Die Kasse meldet „abgelehnt“, und die Erstattung in bar klappt | Ja. Für echte Kunden gilt weiter das Mitarbeiterblatt: kein Bargeld, bevor ein Manager geprüft hat. |
+| Nr. 12: Das Terminal lehnt ab, aber die Kasse meldet „nicht bestätigt“ | Ja, aber nach dem Kassenschnitt keine Erstattung an der Kasse, bis wir geantwortet haben. |
 
 **Am selben Tag an uns schicken:** dieses Blatt ausgefüllt (ein Foto reicht); Fotos der Belege von Nr. 1, 2, 8, 9a und 9b und vom Kassenschnitt; und im Menü der Kasse **Problem melden** (Report an issue)
 mit dem Text „Kartenterminal Test“, damit wir den technischen Teil bekommen. Belege dürfen die letzten vier Ziffern einer Karte zeigen, nie mehr.
