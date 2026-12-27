@@ -238,3 +238,85 @@ func TestReversalOfAPaymentWithATip(t *testing.T) {
 	l = leg(a.str("transaction_ref"), 1100, map[string]any{"tip_amount": 100})
 	wantDecline(t, r2.refundCall("x", 1200, false, l), declineInvalidRefund)
 }
+
+// Somebody cancelled the payment on the terminal by hand. The customer has the
+// money back, so no refund of it may go out any more, whoever asks (review F1).
+func TestVoidOfAPaymentCancelledByHand(t *testing.T) {
+	for name, c := range map[string]struct {
+		code  byte
+		later bool // another payment came after the cancellation
+	}{
+		"B4":                   {0xB4, true},
+		"B4, last transaction": {0xB4, false},
+		"B5, last transaction": {0xB5, false}, // the code says only "not possible"
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, sim.Config{Outcome: sim.Approved, ReversedCode: c.code})
+			ref := sold(t, r, "s1", 1500)
+			r.terms[0].ReverseByHand(r.terms[0].Sales()[0].Receipt)
+			if c.later {
+				sold(t, r, "s2", 1500)
+			}
+			for _, id := range []string{"v1", "v1", "v2"} { // a repeat is no approval
+				wantDecline(t, r.voidCall(id, 1500, leg(ref, 1500, nil)), declineAlreadyRefunded)
+			}
+			wantDecline(t, r.refundCall("r1", 1500, false, leg(ref, 1500, nil)), declineAlreadyRefunded)
+			wantDecline(t, r.refundCall("r2", 500, false, leg(ref, 1500, nil)), declineAlreadyRefunded)
+			noTotal := leg(ref, 1500, nil)
+			delete(noTotal, "amount")
+			if a := r.refundCall("r3", 1500, false, noTotal); a.Exit == 0 {
+				t.Fatalf("approved: %s", a.Raw)
+			}
+			r.nothingBack(t)
+		})
+	}
+}
+
+// Another payment was cancelled by hand: this one is still voided.
+func TestVoidWhenAnotherPaymentWasCancelledByHand(t *testing.T) {
+	r := newRig(t, sim.Config{Outcome: sim.Approved})
+	ref := sold(t, r, "s1", 1500)
+	sold(t, r, "s2", 1500)
+	r.terms[0].ReverseByHand(r.terms[0].Sales()[1].Receipt)
+	wantApproved(t, r.voidCall("v1", 1500, leg(ref, 1500, nil)))
+}
+
+// The terminal refuses the question for its last transaction. Busy and a wrong
+// password say nothing about the payment: no offer of a refund to the card (F2).
+func TestVoidSaysWhyTheQuestionWasRefused(t *testing.T) {
+	for code, want := range map[byte]string{0x9C: declineTerminalBusy, 0x6C: declineInvalidPassword, 0x83: declineVoidNotPossible} {
+		r := newRig(t, sim.Config{Outcome: sim.Approved})
+		ref := sold(t, r, "s1", 1500)
+		r.terms[0].Set(func(c *sim.Config) { c.RepeatCode = code })
+		wantDecline(t, r.voidCall("v1", 1500, leg(ref, 1500, nil)), want)
+		if r.terms[0].Count(0x06, 0x30) != 0 {
+			t.Fatalf("%X: 06 30 sent", code)
+		}
+		r.terms[0].Set(func(c *sim.Config) { c.RepeatCode = 0 })
+		wantApproved(t, r.voidCall("v1", 1500, leg(ref, 1500, nil))) // nothing is kept of it
+		r.nothingBack(t)
+	}
+}
+
+// The last transaction names this payment in BMP 37, but the payment was not
+// cancelled: it is still voided, and nothing blocks it later (review of 9fef69a, H1, H2).
+func TestVoidIsNotBlockedByATransactionThatOnlyNamesThePayment(t *testing.T) {
+	for name, c := range map[string]struct {
+		result byte
+		step   int64
+	}{
+		"a cancellation that the terminal refused":         {0x6F, 1},
+		"the payment itself, with its own trace in BMP 37": {0, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, sim.Config{Outcome: sim.Approved})
+			ref := sold(t, r, "s1", 1500)
+			r.terms[0].RepeatAs(c.result, c.step, r.terms[0].Sales()[0].Trace)
+			wantApproved(t, r.voidCall("v1", 1500, leg(ref, 1500, nil)))
+			if n := r.terms[0].Count(0x06, 0x30); n != 1 || !r.terms[0].Sales()[0].Reversed {
+				t.Fatalf("06 30 sent %d times, sales %+v", n, r.terms[0].Sales())
+			}
+			r.nothingBack(t)
+		})
+	}
+}

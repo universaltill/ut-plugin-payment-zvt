@@ -170,10 +170,10 @@ func TestNeedsTheTillThatGivesTheCardWait(t *testing.T) {
 	}
 }
 
-// A void after a cancellation typed in on the terminal can pay the customer
-// twice (terminal answers B5 instead of B4), so the till must not be told to send
-// one yet (ut-docs#8965). Remove this test only together with that fix and after
-// row 8 of docs/real-terminal-test-plan.md.
+// After a cancellation typed in on the terminal, a terminal that answers B5
+// instead of B4 can still look like one after its day end, so the till must not be
+// told to send a void yet (ut-docs#8965). Remove this test only after row 8 of
+// docs/real-terminal-test-plan.md.
 func TestManifestDoesNotOfferSameDayVoid(t *testing.T) {
 	raw, err := os.ReadFile("../manifest.json")
 	if err != nil {

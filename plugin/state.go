@@ -593,6 +593,10 @@ func (h Host) learn(slot int, termID string) {
 const (
 	legSending = "sending"
 	legDone    = "done"
+	// The terminal says the payment was cancelled earlier, not by this refund: the
+	// customer has the money back, so no refund of it is sent any more, and a repeat
+	// is no approval either (the till has no return for it).
+	legBefore = "before"
 )
 
 type legRec struct {

@@ -209,18 +209,26 @@ func (h Host) refund(ev event) Result {
 // a refund event arrives, and for two tills at once: it runs with the terminal
 // reserved. Refunds paid back or possibly paid back (sending) count, in every
 // record including the 0.1.x key; a record that cannot be read refuses. A leg
-// whose total the core did not send is not capped.
+// whose total the core did not send is not capped. A payment that was cancelled
+// on the terminal by hand (legBefore) has nothing left, whatever the amount.
 func (h Host) overRefund(rec refundRec, legs []planLeg) string {
 	for _, l := range legs {
-		if l.Total <= 0 || firstOf(rec.Legs, func(r legRec) bool { return r.Ref == l.Ref && r.Amount == l.Amount }) >= 0 {
+		if at := firstOf(rec.Legs, func(r legRec) bool { return r.Ref == l.Ref && r.Amount == l.Amount }); at >= 0 {
+			if rec.Legs[at].State == legBefore {
+				return declineAlreadyRefunded
+			}
 			continue
 		}
-		back, err := h.paidBack(l.Ref)
+		back, before, err := h.paidBack(l.Ref)
 		if err != nil {
 			h.logf("zvt: the refund records cannot be read: %v", err)
 			return declineRefundStorage
 		}
-		if back+l.Amount > l.Total {
+		if before {
+			h.logf("zvt: refund refused: the payment was cancelled on the terminal before")
+			return declineAlreadyRefunded
+		}
+		if l.Total > 0 && back+l.Amount > l.Total {
 			h.logf("zvt: refund refused: %d back already, %d asked, the payment took %d", back, l.Amount, l.Total)
 			return declineInvalidRefund // the contract's "not sent: not possible" (ut-docs PR 8775)
 		}
@@ -229,27 +237,27 @@ func (h Host) overRefund(rec refundRec, legs []planLeg) string {
 }
 
 // paidBack sums the refund legs of ref that were paid back or may have been,
-// in every refund record.
-func (h Host) paidBack(ref string) (int64, error) {
+// in every refund record. before: the terminal said it was cancelled earlier.
+func (h Host) paidBack(ref string) (sum int64, before bool, err error) {
 	keys := []string{oldRefundsKey}
 	for i := 0; i < refundBuckets; i++ {
 		keys = append(keys, "refunds."+strconv.Itoa(i))
 	}
-	var sum int64
 	for _, k := range keys {
 		var l []refundRec
 		if err := h.get(k, &l); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		for _, r := range l {
 			for _, g := range r.Legs {
 				if g.Ref == ref && (g.State == legDone || g.State == legSending) {
 					sum += g.Amount
 				}
+				before = before || g.Ref == ref && g.State == legBefore
 			}
 		}
 	}
-	return sum, nil
+	return sum, before, nil
 }
 
 // refundCode maps an ending to the codes the contract lists as a refusal of a
@@ -271,6 +279,7 @@ func refundCode(e ending) string {
 
 // Codes of chapter 10 that a reversal ends with.
 const (
+	codeAborted         = 0x6C // answers a wrong password with 84 6C
 	codeNotPossible     = 0x83 // function not possible
 	codeAlreadyReversed = 0xB4
 )
@@ -298,31 +307,48 @@ func voidCode(e ending) string {
 // till's own later payments may have a lower number. What is left (other tills'
 // payments passed the number again on the same day, one with the same number and
 // amount) shows only afterwards, in BMP 37: see refundLeg.
-func (h Host) stillThisPayment(ctx clockCtx, c *zvt.Client, slot int, ref zvt.TxnRef, amount int64) error {
+//
+// The code is the decline: void_not_possible lets the till offer a refund to the
+// card, so a terminal that is busy or refuses the password does not end in it.
+func (h Host) stillThisPayment(ctx clockCtx, c *zvt.Client, slot int, ref zvt.TxnRef, amount int64) (code string, why error) {
 	last, err := c.LastTransaction(ctx)
+	var neg *zvt.NegativeError
+	if errors.As(err, &neg) && neg.Code != codeNotPossible { // 83: it does not have the command
+		code = refusedCommand(neg.Code)
+		if neg.Code == codeAborted {
+			code = declineInvalidPassword
+		}
+		return code, err
+	}
 	switch {
 	case err != nil:
-		return fmt.Errorf("no last transaction: %v", err)
+		return declineVoidNotPossible, fmt.Errorf("no last transaction: %v", err)
 	case last == nil:
-		return errors.New("no last transaction")
+		return declineVoidNotPossible, errors.New("no last transaction")
 	case last.TerminalID != "" && last.TerminalID != ref.TerminalID:
-		return errors.New("another terminal answers")
+		return declineVoidNotPossible, errors.New("another terminal answers")
 	case last.Trace < ref.Trace, last.HasReceipt && last.Receipt < ref.Receipt, last.Date != "" && last.Date != ref.Date[4:]:
-		return errors.New("the terminal's numbers started again")
+		return declineVoidNotPossible, errors.New("the terminal's numbers started again")
 	case last.Trace == ref.Trace && (last.Amount != amount || !last.HasReceipt || last.Receipt != ref.Receipt):
-		return errors.New("the last transaction has this trace and is another payment")
+		return declineVoidNotPossible, errors.New("the last transaction has this trace and is another payment")
+	}
+	// Only an approved, later transaction of this terminal is a cancellation: a
+	// refused one leaves the payment charged, and a terminal may name a payment's
+	// own trace in BMP 37.
+	if last.ResultCode == 0 && last.TerminalID == ref.TerminalID && last.Trace > ref.Trace && last.OrigTrace == ref.Trace && last.Amount == amount {
+		return declineAlreadyRefunded, errors.New("the terminal's last transaction is the reversal of this payment")
 	}
 	l, err := h.loadAttempts(slot)
 	if err != nil {
-		return err
+		return declineRefundStorage, err
 	}
 	for _, a := range l.List {
 		o, ok := zvt.ParseTransactionRef(a.Card.Ref)
 		if ok && o.TerminalID == ref.TerminalID && o.Trace > ref.Trace && o.Receipt <= ref.Receipt {
-			return errors.New("a later payment has a lower number")
+			return declineVoidNotPossible, errors.New("a later payment has a lower number")
 		}
 	}
-	return nil
+	return "", nil
 }
 
 // refundLeg pays one leg back, or finds out what became of it. at is its index
@@ -364,12 +390,13 @@ func (h Host) refundLeg(ctx clockCtx, end time.Time, rec *refundRec, at int, l p
 	j.save = h.legSaveOf(rec, l, j)
 	var e ending
 	var unsure error
+	var unsureCode string
 	if at >= 0 {
 		e = h.goOn(ctx, j, cfg)
 	} else {
 		e = h.start(ctx, j, cfg, func(c *zvt.Client) (*zvt.Result, error) {
 			if p.Void {
-				if unsure = h.stillThisPayment(ctx, c, t.Slot, l.Parsed, l.Amount); unsure != nil {
+				if unsureCode, unsure = h.stillThisPayment(ctx, c, t.Slot, l.Parsed, l.Amount); unsure != nil {
 					return nil, errNotSent
 				}
 			}
@@ -380,8 +407,8 @@ func (h Host) refundLeg(ctx clockCtx, end time.Time, rec *refundRec, at int, l p
 		})
 	}
 	if unsure != nil && e.kind == endNotSent {
-		h.logf("zvt: not reversed, the receipt number may be another payment's by now: %v", unsure)
-		e.code = declineVoidNotPossible
+		h.logf("zvt: not reversed (%s): %v", unsureCode, unsure)
+		e.code = unsureCode
 	}
 	if e.kind == endPaid && e.info != nil && op.Orig > 0 && e.info.OrigTrace != 0 && e.info.OrigTrace != op.Orig {
 		h.logf("zvt: the terminal reversed the payment with trace %d, asked for %d", e.info.OrigTrace, op.Orig)
@@ -396,7 +423,11 @@ func (h Host) refundLeg(ctx clockCtx, end time.Time, rec *refundRec, at int, l p
 	case endPaid:
 		err = h.putLeg(rec, legRec{Ref: l.Ref, Amount: l.Amount, State: legDone})
 	case endRefused, endNotSent:
-		err = h.putLeg(rec, legRec{Ref: l.Ref, Amount: l.Amount}) // nothing moved: a repeat may send it
+		leg := legRec{Ref: l.Ref, Amount: l.Amount} // nothing moved: a repeat may send it
+		if p.Void && voidCode(e) == declineAlreadyRefunded {
+			leg.State = legBefore
+		}
+		err = h.putLeg(rec, leg)
 	}
 	if err != nil {
 		h.logf("zvt: could not update the refund record: %v", err)

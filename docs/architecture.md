@@ -62,7 +62,8 @@ A **void** (`"void": true` on `.refund`) is the full refund of today's sale as a
 `"config": {"same_day_void": true}`. **`manifest.json` does not declare it yet**: it is switched on after review and after the terminal test.
 Before `06 30` is sent, on the same connection, `stillThisPayment` asks for the last transaction (`06 20`) and compares it and the till's own later
 payments with the reference, because receipt numbers may start again after a day end. Anything that does not fit, or no answer: nothing is sent,
-`void_not_possible`. The amount goes along with the receipt number, so the terminal compares it too. If the approval names another original trace
+`void_not_possible`. A terminal that refuses the question as busy or for the password: `terminal_busy`, `invalid_password`. If that last transaction is the reversal of
+this very payment, or the terminal answers B4, somebody cancelled it by hand: `charge_already_refunded`, kept with the payment, and no later refund of it is sent. The amount goes along with the receipt number, so the terminal compares it too. If the approval names another original trace
 (BMP 37), the end is `outcome_unknown`, never approved. Not covered: a terminal that restarted its numbers today, reached the same number again with the same
 amount through **another** till, and sends no BMP 37. A void never becomes a `06 31`: that is a new event which a person asks for on the till.
 
