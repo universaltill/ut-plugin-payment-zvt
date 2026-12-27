@@ -297,3 +297,26 @@ func TestVoidSaysWhyTheQuestionWasRefused(t *testing.T) {
 		r.nothingBack(t)
 	}
 }
+
+// The last transaction names this payment in BMP 37, but the payment was not
+// cancelled: it is still voided, and nothing blocks it later (review of 9fef69a, H1, H2).
+func TestVoidIsNotBlockedByATransactionThatOnlyNamesThePayment(t *testing.T) {
+	for name, c := range map[string]struct {
+		result byte
+		step   int64
+	}{
+		"a cancellation that the terminal refused":         {0x6F, 1},
+		"the payment itself, with its own trace in BMP 37": {0, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, sim.Config{Outcome: sim.Approved})
+			ref := sold(t, r, "s1", 1500)
+			r.terms[0].RepeatAs(c.result, c.step, r.terms[0].Sales()[0].Trace)
+			wantApproved(t, r.voidCall("v1", 1500, leg(ref, 1500, nil)))
+			if n := r.terms[0].Count(0x06, 0x30); n != 1 || !r.terms[0].Sales()[0].Reversed {
+				t.Fatalf("06 30 sent %d times, sales %+v", n, r.terms[0].Sales())
+			}
+			r.nothingBack(t)
+		})
+	}
+}

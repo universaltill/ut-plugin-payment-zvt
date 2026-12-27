@@ -588,7 +588,13 @@ func (s *session) waitOrAbort(d time.Duration, cfg Config) bool {
 func (s *session) statusInfo(l last, cfg Config) []byte {
 	if l.result != 0 {
 		d := []byte{0x27, l.result, 0x0B}
-		return append(d, bcd(l.Trace, 3)...)
+		d = append(d, bcd(l.Trace, 3)...)
+		if l.origTrace != 0 { // a refused reversal may name the payment it was for
+			d = append(append(d, 0x04), bcd(l.Amount, 6)...)
+			d = append(append(d, 0x37), bcd(l.origTrace, 3)...)
+			d = append(append(d, 0x29), bcd(atoi(cfg.TerminalID), 4)...)
+		}
+		return d
 	}
 	now := cfg.Now()
 	pan := cfg.PAN

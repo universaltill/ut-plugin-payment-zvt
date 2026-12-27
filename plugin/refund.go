@@ -332,7 +332,10 @@ func (h Host) stillThisPayment(ctx clockCtx, c *zvt.Client, slot int, ref zvt.Tx
 	case last.Trace == ref.Trace && (last.Amount != amount || !last.HasReceipt || last.Receipt != ref.Receipt):
 		return declineVoidNotPossible, errors.New("the last transaction has this trace and is another payment")
 	}
-	if last.OrigTrace == ref.Trace && last.Amount == amount {
+	// Only an approved, later transaction of this terminal is a cancellation: a
+	// refused one leaves the payment charged, and a terminal may name a payment's
+	// own trace in BMP 37.
+	if last.ResultCode == 0 && last.TerminalID == ref.TerminalID && last.Trace > ref.Trace && last.OrigTrace == ref.Trace && last.Amount == amount {
 		return declineAlreadyRefunded, errors.New("the terminal's last transaction is the reversal of this payment")
 	}
 	l, err := h.loadAttempts(slot)

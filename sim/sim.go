@@ -230,6 +230,17 @@ func (t *Terminal) DayEnd(restart bool) {
 	}
 }
 
+// RepeatAs changes what 06 20 repeats: the last transaction again, with this
+// result code, BMP 37 and a trace that is step higher. Nothing is booked.
+func (t *Terminal) RepeatAs(result byte, step, origTrace int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	l := *t.last
+	l.result, l.origTrace = result, origTrace
+	l.Trace += step
+	t.last = &l
+}
+
 // ReverseByHand is a reversal typed in on the terminal.
 func (t *Terminal) ReverseByHand(receipt int64) {
 	t.mu.Lock()
