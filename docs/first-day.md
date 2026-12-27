@@ -63,7 +63,7 @@ Afterwards cancel or refund every test payment that is still open (not the secon
 | Result | Decision |
 |---|---|
 | Rows 1, 3, 4, 6, 7, 8, 9 and 10 as expected | **Yes**, start. Row 11 follows the next morning, before opening. |
-| Row 2: the terminal refuses refunds, but a cancellation (Storno) on the terminal works | Yes, but **only a manager refunds**. Before each refund the manager checks the paper list and the terminal's journal. After a Storno by hand: write the slip number on the list, record it on the till at once as in row 2 (only on the main till, for a sale made there), never tap the Refund button on that screen, give no cash for it, and send us the list the same day. |
+| Row 2: the terminal refuses refunds, but a cancellation (Storno) on the terminal works | Yes, but **only a manager refunds**. Before each refund the manager checks the paper list, the terminal's slips and journal, and this sale on every till: if anything was already returned, in cash too, no Storno and no cash, call us. After a Storno by hand: write the slip number on the list, record it on the till at once as in row 2 (only on the main till, for a sale made there), never tap the Refund button on that screen, give no cash for it, and send us the list the same day. |
 | Row 5: the terminal does not wake up by itself | Yes. Staff wake it before each payment. |
 | Row 9: slip and journal do not agree, or the answer is not clear | **No.** |
 | Row 9a: the till **reports** the payment as not confirmed | Yes, but no split payments with two cards until we have answered, and a manager looks at Settings > Payments > **Payments needing attention** every evening. The till also takes a payment back by itself when it cannot complete a paid sale. |
@@ -72,9 +72,10 @@ Afterwards cancel or refund every test payment that is still open (not the secon
 | Any **STOP**, an amount that differs, two charges for one payment, or a full card number on a slip | **No.** Use the terminal by hand (plan B on the staff card) and call us. |
 | Row 11: no connection in the morning | Start with plan B. Check the address of the terminal, then call us. |
 | Row 12: the till says declined, and the refund in cash works | Yes. For a real customer: as on the staff card, a manager checks first, then cash once. |
+| Row 12: the terminal refuses, but the till does not record the return in cash | Yes, but give no cash, do not try again, and call us. No refund on the till after the day end until we have answered. |
 | Row 12: the terminal refuses, but the till says "not confirmed" | Yes, but no refund on the till and no cash after the day end until we have answered. |
 
-**Send us the same day:** this sheet, filled in (a photo is enough); photos of the slips of rows 1, 2, 8, 9a and 9b and of the day end; and **Report an issue** in the till's menu, with "card terminal
+**Send us the same day:** this sheet, filled in (a photo is enough); photos of the slips of rows 1, 2, 8, 9a and 9b and of the day end (the slip of row 12 follows the next day); and **Report an issue** in the till's menu, with "card terminal
 test" as text, so that we get the technical part. Slips may show the last four digits of a card, never more.
 
 ## If a payment is not clear

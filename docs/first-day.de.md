@@ -67,7 +67,7 @@ Danach jede noch offene Testzahlung stornieren oder erstatten (die zweite aus Nr
 | Ergebnis | Entscheidung |
 |---|---|
 | Nr. 1, 3, 4, 6, 7, 8, 9 und 10 wie erwartet | **Ja**, starten. Nr. 11 folgt am nächsten Morgen vor dem Öffnen. |
-| Nr. 2: Das Terminal lehnt Gutschriften ab, aber ein Storno am Terminal geht | Ja, aber **nur ein Manager erstattet**. Vor jeder Erstattung prüft der Manager die Liste auf Papier und das Journal des Terminals. Nach einem Storno von Hand: die Belegnummer des Terminals in die Liste eintragen, es sofort an der Kasse eintragen wie in Nr. 2 (nur an der Hauptkasse und nur für einen Verkauf von dort), auf dieser Anzeige nie auf die Taste „Erstatten“ tippen, kein Bargeld dafür geben und uns die Liste am selben Tag schicken. |
+| Nr. 2: Das Terminal lehnt Gutschriften ab, aber ein Storno am Terminal geht | Ja, aber **nur ein Manager erstattet**. Vor jeder Erstattung prüft der Manager die Liste auf Papier, Belege und Journal des Terminals und diesen Verkauf an jeder Kasse: Wurde schon etwas zurückgegeben, auch bar, dann kein Storno und kein Bargeld, uns anrufen. Nach einem Storno von Hand: die Belegnummer des Terminals in die Liste eintragen, es sofort an der Kasse eintragen wie in Nr. 2 (nur an der Hauptkasse und nur für einen Verkauf von dort), auf dieser Anzeige nie auf die Taste „Erstatten“ tippen, kein Bargeld dafür geben und uns die Liste am selben Tag schicken. |
 | Nr. 5: Das Terminal wacht nicht von selbst auf | Ja. Das Personal weckt es vor jeder Zahlung. |
 | Nr. 9: Beleg und Journal stimmen nicht überein, oder die Antwort ist nicht klar | **Nein.** |
 | Nr. 9a: Die Kasse **meldet** die Zahlung als nicht bestätigt | Ja, aber keine geteilte Zahlung mit zwei Karten, bis wir geantwortet haben, und ein Manager sieht jeden Abend unter Einstellungen > Zahlungen > **Zahlungen mit Handlungsbedarf** (Payments needing attention) nach. Die Kasse nimmt eine Zahlung auch dann von selbst zurück, wenn sie einen bezahlten Verkauf nicht abschließen kann. |
@@ -75,10 +75,11 @@ Danach jede noch offene Testzahlung stornieren oder erstatten (die zweite aus Nr
 | Nr. 9b: Das Terminal nimmt das zweite Storno an | **Nein.** Der Kunde könnte das Geld zweimal bekommen. |
 | Irgendein **STOPP**, ein abweichender Betrag, zwei Belastungen für eine Zahlung oder eine ganze Kartennummer auf einem Beleg | **Nein.** Das Terminal von Hand benutzen (Plan B auf der Karte für das Personal) und uns anrufen. |
 | Nr. 11: am Morgen keine Verbindung | Mit Plan B starten. Die Adresse des Terminals prüfen, dann uns anrufen. |
-| Nr. 12: Die Kasse meldet „abgelehnt“, und die Erstattung in bar klappt | Ja. Für echte Kunden wie auf dem Mitarbeiterblatt: Zuerst prüft ein Manager, dann einmal bar. |
+| Nr. 12: Die Kasse meldet „abgelehnt“, und die Erstattung in bar klappt | Ja. Für echte Kunden wie auf der Karte für das Personal: Zuerst prüft ein Manager, dann einmal bar. |
+| Nr. 12: Das Terminal lehnt ab, aber die Kasse erfasst die Retoure in bar nicht | Ja, aber kein Bargeld geben, nicht noch einmal versuchen und uns anrufen. Nach dem Kassenschnitt keine Erstattung an der Kasse, bis wir geantwortet haben. |
 | Nr. 12: Das Terminal lehnt ab, aber die Kasse meldet „nicht bestätigt“ | Ja, aber nach dem Kassenschnitt keine Erstattung an der Kasse und kein Bargeld, bis wir geantwortet haben. |
 
-**Am selben Tag an uns schicken:** dieses Blatt ausgefüllt (ein Foto reicht); Fotos der Belege von Nr. 1, 2, 8, 9a und 9b und vom Kassenschnitt; und im Menü der Kasse **Problem melden** (Report an issue)
+**Am selben Tag an uns schicken:** dieses Blatt ausgefüllt (ein Foto reicht); Fotos der Belege von Nr. 1, 2, 8, 9a und 9b und vom Kassenschnitt (der Beleg von Nr. 12 folgt am nächsten Tag); und im Menü der Kasse **Problem melden** (Report an issue)
 mit dem Text „Kartenterminal Test“, damit wir den technischen Teil bekommen. Belege dürfen die letzten vier Ziffern einer Karte zeigen, nie mehr.
 
 ## Wenn eine Zahlung nicht klar ist
