@@ -14,7 +14,7 @@ The till sends the amount to a card terminal on the shop network and the custome
 - `payment.zvt.refund`: reversal (`reversal: true`, same day only), cancellation of a whole payment of today (`void: true`, not declared in the manifest yet) and refund, per leg, back to the terminal that took the payment.
 - `payment.zvt.readers`: state of the (up to two) terminals for the till's picker: ready, busy, offline, needs setup.
 - `payment.zvt.requested`: no-op (the till already holds the reference).
-- A payment or refund without a clear end is `outcome_unknown`: never a decline, never an approval. The same request is never sent twice; a repeat reads on, or asks the terminal for its last transaction.
+- A payment or refund without a clear end is `outcome_unknown`: never a decline, never an approval. The same request is not sent again while its result is open; a repeat reads on, or asks the terminal for its last transaction.
 
 Built, but nothing calls it yet: the terminal's end-of-day with totals by card (`payment.zvt.eod`, not in the manifest). A payment or refund whose end was lost stays "not confirmed" until a manager checks the terminal; the plugin does not
 ask the terminal (no setting can switch that on until the real-terminal test is done). Needs till v0.45.1 or later. Not in this version: terminal search,
