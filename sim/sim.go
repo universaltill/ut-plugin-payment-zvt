@@ -105,6 +105,8 @@ type Config struct {
 	StatusCode         byte          // answer to 05 01 (chapter 11), default 00 ready
 	NoRepeat           bool          // refuses 06 20 with 84 83
 	SilentRepeat       bool          // never answers 06 20
+	RepeatCode         byte          // refuses 06 20 with 84 and this code; 0: does not
+	ReversedCode       byte          // refuses to reverse a payment twice with this code; 0: B4
 	RefuseRegistration bool          // answers 06 00 with 84 (other commands with the right password work)
 	Exclusive          bool          // answers 84 9C while another connection has a transaction running
 	Now                func() time.Time

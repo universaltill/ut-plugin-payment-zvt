@@ -332,6 +332,9 @@ func (s *session) repeat(d []byte, cfg Config) bool {
 	if !ok || !s.pwOK(req.password) {
 		return s.send(0x84, 0x6C, nil)
 	}
+	if cfg.RepeatCode != 0 {
+		return s.send(0x84, cfg.RepeatCode, nil)
+	}
 	if cfg.NoRepeat {
 		return s.send(0x84, 0x83, nil)
 	}
@@ -653,6 +656,9 @@ func (s *session) reverse(d []byte) bool {
 		}
 		if x.Receipt == req.receipt && x.Reversed && !x.Closed {
 			code = 0xB4 // already reversed
+			if t.cfg.ReversedCode != 0 {
+				code = t.cfg.ReversedCode
+			}
 			break
 		}
 	}
