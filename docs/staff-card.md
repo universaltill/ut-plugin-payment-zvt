@@ -1,0 +1,35 @@
+# Card payments: one page for the staff
+
+German: [staff-card.de.md](staff-card.de.md). Keep it beside the till. Set-up and tests: [first-day.md](first-day.md).
+
+**Morning.** Switch the terminal on and wait for its payment screen. Then the till. Watch the first card payment: the amount must appear on the terminal by itself.
+
+**Taking a payment.** Tap Pay and choose the card terminal. Compare the amount on the terminal with the till. Hand over the goods only when the till says paid. Keep the merchant's slip.
+
+| The till says | Was the card charged? | Do this |
+|---|---|---|
+| Declined, cancelled | No | Try again, or another way to pay. |
+| Card reader not connected | No | Wake the terminal, look at its Wi-Fi, try again. After two tries: plan B. |
+| Card reader busy | No | Finish what is on the terminal, wait half a minute, try again. |
+| **The card may have been charged** | **Not known** | **Take no other payment, no cash either, and do not clear the sale.** Tap Pay again with the same payment: the till asks the terminal. Still not clear: look at the terminal's slip or journal and call a manager. |
+
+**Plan B: no connection.** Only if the till said clearly that nothing was charged. Never for a payment that is not clear.
+1. On the till: Pay > Card, and under "Which reader?" choose the terminal by hand (a manager has added it).
+2. Type the amount into the terminal yourself. The customer pays.
+3. Tap **Paid** on the till only if the terminal's slip says approved. Otherwise tap **Declined**.
+
+**Refund.** On the till, from the receipt. The terminal asks for the customer's card.
+- **Never both:** a payment that was cancelled on the terminal is never refunded on the till as well, not to the card and not in cash.
+- "Not confirmed": tap Refund again **once**, with nothing changed. Then no further tap and no cash: call a manager. The manager follows "If a refund is not confirmed" in the first-day sheet.
+- Paid with plan B: call a manager. The refund is made by hand on the terminal, once; the till then only records it (choose the same way of paying).
+
+**Evening.** After the last sale, make the day end (Kassenschnitt) on the terminal, **once**. Compare its total with the till's card total and write down any difference. After it, a payment of the day
+can no longer be cancelled, only refunded. If two tills use the terminal, one person makes the day end for both. Then put the terminal on its charger.
+
+**Never** photograph a card, write down a full card number, or tell anyone the PIN of the terminal's menu.
+
+| Call | Number |
+|---|---|
+| Manager | |
+| Terminal provider, hotline | |
+| Till support | |

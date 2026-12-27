@@ -7,6 +7,19 @@ Machen Sie das, bevor das Geschäft mit dieser Kasse verkauft: Jeder Testverkauf
 
 **Bereitlegen:** das geladene und vom Anbieter freigeschaltete Terminal, die Menü-PIN, das ZVT-Passwort (falls es eines gibt), eine Papierrolle, den Zugang zum Router, eine Karte, dieses Blatt.
 
+Für jeden Tag danach: die einseitige [Karte für das Personal](staff-card.de.md).
+
+## 0. Vor dem Tag (Kasse, 10 Min., noch ohne Terminal)
+
+- [ ] Kasse ab Version 0.46.0 (die Version steht in den Einstellungen).
+- [ ] Plugins > Plugin-Store öffnen (englisch: Open Plugin Store) > **ZVT Card Terminal**, ab Version 0.2.3: herunterladen (Download), dann installieren (Install).
+- [ ] Plan B: Einstellungen > Zahlungen > Kartenleser (Card readers) > **Eigenes Terminal hinzufügen** (Add your own terminal), Name zum Beispiel „Terminal von Hand“. Das Personal benutzt es, wenn die
+      Verbindung zwischen Kasse und Terminal ausfällt.
+- [ ] Vom Anbieter schriftlich: Terminal-ID (TID), Port für die Kassenverbindung (ZVT), ZVT-Passwort, Menü-PINs, Hotline, und ob Storno und Gutschrift erlaubt sind.
+- [ ] Automatischer Kassenschnitt des Anbieters: aus, oder die Uhrzeit ist bekannt. Er darf nicht während der Öffnungszeit laufen.
+- [ ] Diagnosemodus (Diagnostic mode): Wir geben Ihnen einen Code. Kurz vor den Tests in den Einstellungen unter Diagnosemodus eingeben, damit wir den technischen Teil sehen.
+- [ ] Die Karte für das Personal ist gedruckt, die Telefonnummern sind eingetragen.
+
 ## 1. Netzwerk (10 Min.)
 
 1. Terminal und Kasse in dasselbe WLAN des Geschäfts (nicht Gäste-WLAN, nicht Mobilfunk).
@@ -16,7 +29,7 @@ Machen Sie das, bevor das Geschäft mit dieser Kasse verkauft: Jeder Testverkauf
 
 ## 2. Kasse (5 Min.)
 
-Einstellungen > Plugins > ZVT Card Terminal: Adresse, Port und Name eintragen. Das Passwort nur, wenn das Terminal eines hat. „Kartenbelege an der Kasse drucken“ aus. Speichern.
+Plugins > ZVT Card Terminal > **Einstellungen** (Settings): Adresse, Port und Name eintragen. Das Passwort nur, wenn das Terminal eines hat. „Kartenbelege an der Kasse drucken“ aus. Speichern.
 
 ## 3. Tests: der Reihe nach, und aufschreiben, was Sie sehen
 
@@ -43,6 +56,20 @@ Danach jede noch offene Testzahlung stornieren oder erstatten und im Journal des
 
 **Außerdem aufschreiben:** Modell und Softwarestand des Terminals, Terminal-ID (TID), IP-Adresse, Port, Anbieter, ob die Belegnummern nach dem Kassenschnitt wieder bei 1 anfangen
 (das muss bekannt sein, bevor die Kasse selbst stornieren darf), Fotos von Fehlertexten. Nie eine Karte oder eine ganze Kartennummer fotografieren.
+
+## 4. Kann das Geschäft starten?
+
+| Ergebnis | Entscheidung |
+|---|---|
+| Nr. 1, 3, 4, 6, 7, 8, 9 und 10 wie erwartet | **Ja**, starten. Nr. 11 folgt am nächsten Morgen vor dem Öffnen. |
+| Nr. 2: Das Terminal lehnt Gutschriften ab, aber ein Storno am Terminal geht | Ja. Erstattungen werden am Terminal gemacht, und wir bekommen jedes Mal Bescheid. |
+| Nr. 5: Das Terminal wacht nicht von selbst auf | Ja. Das Personal weckt es vor jeder Zahlung. |
+| Nr. 9a oder 9b nicht wie erwartet | Ja, aber keine geteilte Zahlung mit zwei Karten, bis wir geantwortet haben. |
+| Irgendein **STOPP**, ein abweichender Betrag, zwei Belastungen für eine Zahlung oder eine ganze Kartennummer auf einem Beleg | **Nein.** Das Terminal von Hand benutzen (Plan B auf der Karte für das Personal) und uns anrufen. |
+| Nr. 11: am Morgen keine Verbindung | Mit Plan B starten. Die Adresse des Terminals prüfen, dann uns anrufen. |
+
+**Am selben Tag an uns schicken:** dieses Blatt ausgefüllt (ein Foto reicht); Fotos der Belege von Nr. 1, 2, 8, 9a und 9b und vom Kassenschnitt; und im Menü der Kasse **Problem melden** (Report an issue)
+mit dem Text „Kartenterminal Test“, damit wir den technischen Teil bekommen. Belege dürfen die letzten vier Ziffern einer Karte zeigen, nie mehr.
 
 ## Wenn eine Erstattung nicht bestätigt ist oder die Kasse sie nicht noch einmal sendet
 

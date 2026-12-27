@@ -7,6 +7,18 @@ Do it before the shop sells with this till: every test sale is recorded like any
 
 **Have ready:** terminal charged and already activated by its provider, its menu PIN, the ZVT password if it has one, paper roll, access to the router, one card, this sheet.
 
+For every day after this one: the one-page [staff card](staff-card.md).
+
+## 0. Before the day (till, 10 min, no terminal needed)
+
+- [ ] Till version 0.46.0 or later (Settings shows it).
+- [ ] Plugins > Open Plugin Store > **ZVT Card Terminal**, version 0.2.3 or later: Download, then Install.
+- [ ] Plan B: Settings > Payments > Card readers > **Add your own terminal**, name for example "Terminal by hand". Staff use it if the link between till and terminal fails.
+- [ ] From the provider, in writing: terminal ID (TID), port for the till connection (ZVT), ZVT password, menu PINs, hotline, and whether cancellation (Storno) and refund (Gutschrift) are allowed.
+- [ ] The provider's automatic day end: off, or its time is known. It must not run while the shop is open.
+- [ ] Diagnostic mode: we give you a code. Enter it under Settings > Diagnostic mode just before the tests, so that we can see the technical part.
+- [ ] The staff card is printed, with the phone numbers filled in.
+
 ## 1. Network (10 min)
 
 1. Terminal and till join the same shop Wi-Fi (not the guest Wi-Fi, not mobile data).
@@ -16,7 +28,7 @@ Do it before the shop sells with this till: every test sale is recorded like any
 
 ## 2. Till (5 min)
 
-Settings > Plugins > ZVT Card Terminal: address, port, name; password only if the terminal has one; "Print card slips on the till" off. Save.
+Plugins > ZVT Card Terminal > **Settings**: address, port, name; password only if the terminal has one; "Print card slips on the till" off. Save.
 
 ## 3. Tests: one after the other, write down what you see
 
@@ -43,6 +55,20 @@ Afterwards cancel or refund every test payment that is still open, and check it 
 
 **Write down also:** terminal model and software version, terminal ID (TID), IP address, port, who the provider is, whether slips and receipt numbers start again at 1 after the day end
 (needed before the till may cancel payments by itself), photos of any error text. Never photograph a card or a full card number.
+
+## 4. Can the shop start?
+
+| Result | Decision |
+|---|---|
+| Rows 1, 3, 4, 6, 7, 8, 9 and 10 as expected | **Yes**, start. Row 11 follows the next morning, before opening. |
+| Row 2: the terminal refuses refunds, but a cancellation (Storno) on the terminal works | Yes. Refunds are made on the terminal, and we are told each time. |
+| Row 5: the terminal does not wake up by itself | Yes. Staff wake it before each payment. |
+| Row 9a or 9b not as expected | Yes, but no split payments with two cards until we have answered. |
+| Any **STOP**, an amount that differs, two charges for one payment, or a full card number on a slip | **No.** Use the terminal by hand (plan B on the staff card) and call us. |
+| Row 11: no connection in the morning | Start with plan B. Check the address of the terminal, then call us. |
+
+**Send us the same day:** this sheet, filled in (a photo is enough); photos of the slips of rows 1, 2, 8, 9a and 9b and of the day end; and **Report an issue** in the till's menu, with "card terminal
+test" as text, so that we get the technical part. Slips may show the last four digits of a card, never more.
 
 ## If a refund is not confirmed, or the till refuses to send it again
 
