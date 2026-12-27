@@ -38,7 +38,7 @@ Stop at the first result marked **STOP** and call us. Never repeat a payment whi
 | # | Do | Expected | Result, time, receipt no. |
 |---|---|---|---|
 | 1 | Sell for 0.01. (If the terminal refuses so small an amount: 1.00.) | Terminal shows the same amount. Till: paid. Terminal prints. | |
-| 2 | Refund sale 1 on the till. | Terminal asks for the card, the till shows the refund. If the terminal refuses refunds (usual with a girocard): write down its text, cancel (Storno) on the terminal, write it on the paper list, and never tap Refund for this sale again. A manager records it on the till at once: open the refund of sale 1, then **Already paid back on the card terminal**. The terminal must stay quiet. | |
+| 2 | Refund sale 1 on the till. | Terminal asks for the card, the till shows the refund. If the terminal refuses refunds (usual with a girocard): write down its text, cancel (Storno) on the terminal, write it on the paper list, and pay nothing back for this sale again. A manager records it on the till at once: open sale 1 in the Journal, tap Refund **only to open the screen**, then **Already paid back on the card terminal** and **Record as paid back**. Never tap the Refund button on that screen. The terminal must stay quiet. If the till does not record it: call us. | |
 | 3 | Sell for 1.00, cancel on the terminal. | Till: cancelled, nothing charged, basket still there. | |
 | 4 | Pay again, press Cancel on the till. | Terminal stops, basket still there. | |
 | 5 | Terminal screen off for 6 minutes, then pay. | Terminal wakes up and shows the amount. If not: wake it by hand, pay again, write it down. | |
@@ -62,7 +62,7 @@ Afterwards cancel or refund every test payment that is still open, and check it 
 | Result | Decision |
 |---|---|
 | Rows 1, 3, 4, 6, 7, 8, 9 and 10 as expected | **Yes**, start. Row 11 follows the next morning, before opening. |
-| Row 2: the terminal refuses refunds, but a cancellation (Storno) on the terminal works | Yes, but **only a manager refunds**. Before each refund the manager checks the paper list and the terminal's journal. After a Storno by hand: write the slip number on the list, record it on the till at once (**Already paid back on the card terminal**), never tap Refund for that sale, give no cash for it, and send us the list the same day. |
+| Row 2: the terminal refuses refunds, but a cancellation (Storno) on the terminal works | Yes, but **only a manager refunds**. Before each refund the manager checks the paper list and the terminal's journal. After a Storno by hand: write the slip number on the list, record it on the till at once as in row 2 (only on the main till, for a sale made there), never tap the Refund button on that screen, give no cash for it, and send us the list the same day. |
 | Row 5: the terminal does not wake up by itself | Yes. Staff wake it before each payment. |
 | Row 9: slip and journal do not agree, or the answer is not clear | **No.** |
 | Row 9a: the till **reports** the payment as not confirmed | Yes, but no split payments with two cards until we have answered, and a manager looks at Settings > Payments > **Payments needing attention** every evening. The till also takes a payment back by itself when it cannot complete a paid sale. |
