@@ -14,10 +14,12 @@ Für jeden Tag danach: die einseitige [Karte für das Personal](staff-card.de.md
 - [ ] Kasse ab Version 0.46.0 (die Version steht in den Einstellungen).
 - [ ] Plugins > Plugin-Store öffnen (englisch: Open Plugin Store) > **ZVT Card Terminal**, ab Version 0.2.3: herunterladen (Download), dann installieren (Install).
 - [ ] Plan B: Einstellungen > Zahlungen > Kartenleser (Card readers) > **Eigenes Terminal hinzufügen** (Add your own terminal), Name zum Beispiel „Terminal von Hand“. Das Personal benutzt es, wenn die
-      Verbindung zwischen Kasse und Terminal ausfällt.
+      Verbindung zwischen Kasse und Terminal ausfällt. Dann einmal auf „Bezahlen“ und die Karten-Taste tippen: Die Frage „Which reader?“ muss erscheinen. Hat die Kasse zwei Tasten, **Karte** (Card) und
+      **Kartenleser** (Card reader), nur **Kartenleser** benutzen: Eine einfache Karten-Taste kann einen Verkauf ohne Terminal als bezahlt buchen. Den richtigen Namen auf die Karte für das Personal schreiben.
 - [ ] Vom Anbieter schriftlich: Terminal-ID (TID), Port für die Kassenverbindung (ZVT), ZVT-Passwort, Menü-PINs, Hotline, und ob Storno und Gutschrift erlaubt sind.
 - [ ] Automatischer Kassenschnitt des Anbieters: aus, oder die Uhrzeit ist bekannt. Er darf nicht während der Öffnungszeit laufen.
 - [ ] Diagnosemodus (Diagnostic mode): Wir geben Ihnen einen Code. Kurz vor den Tests in den Einstellungen unter Diagnosemodus eingeben, damit wir den technischen Teil sehen.
+- [ ] Eine Liste auf Papier für Erstattungen von Hand am Terminal: Datum, Uhrzeit, Belegnummer des Verkaufs, Betrag, Belegnummer des Terminals, Name des Managers.
 - [ ] Die Karte für das Personal ist gedruckt, die Telefonnummern sind eingetragen.
 
 ## 1. Netzwerk (10 Min.)
@@ -38,17 +40,17 @@ Beim ersten Ergebnis mit **STOPP** aufhören und uns anrufen. Nie eine Zahlung w
 | Nr. | Tun | Erwartet | Ergebnis, Uhrzeit, Belegnr. |
 |---|---|---|---|
 | 1 | Für 0,01 verkaufen. (Lehnt das Terminal den kleinen Betrag ab: 1,00.) | Das Terminal zeigt denselben Betrag. Kasse: bezahlt. Das Terminal druckt. | |
-| 2 | Verkauf 1 an der Kasse erstatten. | Das Terminal verlangt die Karte, die Kasse zeigt die Erstattung. Lehnt das Terminal Gutschriften ab: Text aufschreiben und am Terminal stornieren. | |
+| 2 | Verkauf 1 an der Kasse erstatten. | Das Terminal verlangt die Karte, die Kasse zeigt die Erstattung. Lehnt das Terminal Gutschriften ab (mit einer girocard üblich): Text aufschreiben, am Terminal stornieren, in die Liste auf Papier eintragen und für diesen Verkauf nie mehr auf „Erstatten“ tippen. | |
 | 3 | Für 1,00 verkaufen, am Terminal abbrechen. | Kasse: abgebrochen, nichts belastet, der Warenkorb ist noch da. | |
 | 4 | Noch einmal bezahlen, an der Kasse auf „Abbrechen“ tippen. | Das Terminal hört auf, der Warenkorb ist noch da. | |
 | 5 | Anzeige des Terminals 6 Minuten aus lassen, dann bezahlen. | Das Terminal wacht auf und zeigt den Betrag. Wenn nicht: von Hand wecken, noch einmal bezahlen, aufschreiben. | |
 | 6 | Zwei Zahlungen über 1,00 direkt nacheinander. | Beide bezahlt, zwei Belege. | |
 | 7 | Terminal ausschalten, dann bezahlen. | Kasse: Terminal nicht verbunden, nichts belastet. | |
 | 8 | **Netzwerk trennen.** 1,00 starten. Wenn das Terminal die Karte verlangt, das WLAN **der Kasse** ausschalten, dann die Karte an das Terminal halten. | Kasse: Die Karte wurde vielleicht belastet, keine weitere Zahlung annehmen. Sie darf **nicht** „abgelehnt“ oder „bezahlt“ sagen. (Sonst STOPP.) | |
-| 9 | WLAN einschalten. Im Beleg oder Journal des Terminals nachsehen: Wurde die Zahlung gemacht oder vom Terminal zurückgenommen? | Aufschreiben, was davon und nach wie vielen Sekunden. Ein Manager schließt sie mit dieser Antwort an der Kasse ab. | |
-| 9a | **Von selbst zurückgenommen.** Für 2,00 mit geteilter Zahlung (englisch: Split) verkaufen: 1,00 mit Karte, bezahlt; dann die zweiten 1,00 mit Karte am Terminal abbrechen. | Das Terminal nimmt die ersten 1,00 von selbst zurück (Beleg: Storno). Meldet die Kasse eine nicht bestätigte Zahlung: beide Belege aufheben und ihre Beleg- und Trace-Nummern aufschreiben. | |
+| 9 | WLAN einschalten. Warten, bis das Terminal seine normale Anzeige zeigt, dann noch eine Minute. Beleg **und** Journal ansehen: Wurde die Zahlung gemacht oder vom Terminal zurückgenommen? | Beleg und Journal stimmen überein, und die Antwort ist klar. Aufschreiben, was davon und nach wie vielen Sekunden. Danach folgt ein Manager dem Abschnitt „Wenn eine Zahlung nicht klar ist“ weiter unten. | |
+| 9a | **Von selbst zurückgenommen.** Für 2,00 mit geteilter Zahlung (englisch: Split) verkaufen: 1,00 mit Karte, bezahlt; dann die zweiten 1,00 mit Karte am Terminal abbrechen. | Das Terminal nimmt die ersten 1,00 von selbst zurück, einmal (Beleg: Storno). Meldet die Kasse eine nicht bestätigte Zahlung: beide Belege aufheben und ihre Beleg- und Trace-Nummern aufschreiben. (STOPP, wenn die ersten 1,00 belastet bleiben und die Kasse nichts meldet, oder wenn sie zweimal zurückkommen.) | |
 | 9b | Am Terminal die erste Zahlung aus 9a mit ihrer Belegnummer noch einmal stornieren. | Das Terminal lehnt ab, weil sie schon storniert ist. Text und Code aufschreiben. (Nimmt es das Storno an: STOPP, uns anrufen.) | |
-| 10 | Kassenschnitt am Terminal. Die Summe mit der Kartensumme der Kasse vergleichen. | Gleich. | |
+| 10 | Kassenschnitt am Terminal. Die Summe mit der Kartensumme der Kasse vergleichen. | Gleich, oder jeder Unterschied ist erklärt: ein Storno von Hand aus Nr. 2 (die Kasse kennt es nicht) oder die Zahlung aus Nr. 8, wenn die Kasse sie nicht gebucht hat. | |
 | 11 | Am nächsten Morgen: beide einschalten, nichts verstellen, 0,01 bezahlen. | Bezahlt. Wenn nicht: Hat sich die Adresse des Terminals geändert? | |
 
 Danach jede noch offene Testzahlung stornieren oder erstatten und im Journal des Terminals prüfen.
@@ -62,14 +64,34 @@ Danach jede noch offene Testzahlung stornieren oder erstatten und im Journal des
 | Ergebnis | Entscheidung |
 |---|---|
 | Nr. 1, 3, 4, 6, 7, 8, 9 und 10 wie erwartet | **Ja**, starten. Nr. 11 folgt am nächsten Morgen vor dem Öffnen. |
-| Nr. 2: Das Terminal lehnt Gutschriften ab, aber ein Storno am Terminal geht | Ja. Erstattungen werden am Terminal gemacht, und wir bekommen jedes Mal Bescheid. |
+| Nr. 2: Das Terminal lehnt Gutschriften ab, aber ein Storno am Terminal geht | Ja, aber **nur ein Manager erstattet**. Vor jeder Erstattung prüft der Manager die Liste auf Papier und das Journal des Terminals. Nach einem Storno von Hand: die Belegnummer des Terminals in die Liste eintragen, für diesen Verkauf nie auf „Erstatten“ tippen, kein Bargeld dafür geben und uns die Liste am selben Tag schicken. |
 | Nr. 5: Das Terminal wacht nicht von selbst auf | Ja. Das Personal weckt es vor jeder Zahlung. |
-| Nr. 9a oder 9b nicht wie erwartet | Ja, aber keine geteilte Zahlung mit zwei Karten, bis wir geantwortet haben. |
+| Nr. 9: Beleg und Journal stimmen nicht überein, oder die Antwort ist nicht klar | **Nein.** |
+| Nr. 9a: Die Kasse **meldet** die Zahlung als nicht bestätigt | Ja, aber keine geteilte Zahlung mit zwei Karten, bis wir geantwortet haben, und ein Manager sieht jeden Abend unter Einstellungen > Zahlungen > **Zahlungen mit Handlungsbedarf** (Payments needing attention) nach. Die Kasse nimmt eine Zahlung auch dann von selbst zurück, wenn sie einen bezahlten Verkauf nicht abschließen kann. |
+| Nr. 9a: Die ersten 1,00 bleiben belastet und die Kasse meldet nichts, oder sie kommen zweimal zurück | **Nein.** |
+| Nr. 9b: Das Terminal nimmt das zweite Storno an | **Nein.** Der Kunde könnte das Geld zweimal bekommen. |
 | Irgendein **STOPP**, ein abweichender Betrag, zwei Belastungen für eine Zahlung oder eine ganze Kartennummer auf einem Beleg | **Nein.** Das Terminal von Hand benutzen (Plan B auf der Karte für das Personal) und uns anrufen. |
 | Nr. 11: am Morgen keine Verbindung | Mit Plan B starten. Die Adresse des Terminals prüfen, dann uns anrufen. |
 
 **Am selben Tag an uns schicken:** dieses Blatt ausgefüllt (ein Foto reicht); Fotos der Belege von Nr. 1, 2, 8, 9a und 9b und vom Kassenschnitt; und im Menü der Kasse **Problem melden** (Report an issue)
 mit dem Text „Kartenterminal Test“, damit wir den technischen Teil bekommen. Belege dürfen die letzten vier Ziffern einer Karte zeigen, nie mehr.
+
+## Wenn eine Zahlung nicht klar ist
+
+Für einen Manager. Die Kasse sagt „Die Karte wurde vielleicht belastet“ (The card may have been charged). Nach einer unterbrochenen Verbindung kann die Kasse das nicht selbst herausfinden, nur das Terminal weiß es. Bis es klar ist,
+für diesen Verkauf kein Geld annehmen, weder mit Karte noch bar.
+
+1. **Einmal** noch mit derselben Zahlung auf „Bezahlen“ (Pay) tippen, und nur, wenn das noch niemand getan hat, niemand für diesen Verkauf auf anderem Weg Geld genommen hat und niemand etwas am Terminal eingetippt hat. Verlangt das Terminal danach
+   die Karte, ist es diese Zahlung: dort zu Ende führen. Meldet die Kasse jetzt „bezahlt“, sind Sie fertig. Ist es immer noch nicht klar: nicht mehr tippen.
+2. Warten, bis das Terminal seine normale Anzeige zeigt, dann noch eine Minute. Beleg **und** Journal lesen. Nach einem Kassenschnitt kann das Journal leer sein, das beweist nichts.
+3. Die Waren, den Betrag und die Belegnummer des Terminals aufschreiben. Die Kasse behält die Waren nicht.
+4. **Sicher bezahlt und nicht zurückgenommen:** nicht noch einmal belasten. Auf „Neuer Verkauf“ (**New sale**) tippen und dieselben Waren neu eingeben. „Bezahlen“ und die Karten-Taste tippen und das Terminal von Hand wählen (Plan B). Die Kasse bittet, den Betrag
+   am Terminal einzutippen: **dort nichts eintippen**, der Kunde hat schon bezahlt. Auf „Bezahlt“ (**Paid**) tippen. Dann Einstellungen > Zahlungen > **Zahlungen mit Handlungsbedarf** (Payments needing attention) öffnen und für die alte Zahlung
+   „Als erledigt markieren“ (**Mark as handled**) wählen, mit der Belegnummer des Terminals als Notiz. **Nicht „Anbieter fragen“ (Ask the provider):** Ist die Zahlung dort bezahlt, schickt die Kasse das Geld zurück.
+5. **Sicher nicht bezahlt oder vom Terminal zurückgenommen:** auf „Neuer Verkauf“ (New sale) tippen, die alte Zahlung als erledigt markieren (Mark as handled), dann die Waren neu eingeben und die Zahlung neu annehmen.
+6. **Alles andere:** nichts annehmen, nichts eintragen, uns anrufen.
+
+Dieselben Schritte gelten, wenn die Kasse während einer Zahlung neu gestartet wurde. Der Text der Kasse sagt, dass „Neuer Verkauf“ den Verkauf löscht: Das macht nur ein Manager, und nur in dieser Reihenfolge.
 
 ## Wenn eine Erstattung nicht bestätigt ist oder die Kasse sie nicht noch einmal sendet
 

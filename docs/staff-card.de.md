@@ -11,18 +11,20 @@ Englisch: [staff-card.md](staff-card.md). Neben die Kasse legen. Einrichtung und
 | Abgelehnt, abgebrochen (declined, cancelled) | Nein | Noch einmal versuchen oder anders bezahlen. |
 | Kartenleser nicht verbunden (not connected) | Nein | Das Terminal wecken, sein WLAN ansehen, noch einmal versuchen. Nach zwei Versuchen: Plan B. |
 | Kartenleser belegt (busy) | Nein | Am Terminal beenden, was dort läuft, eine halbe Minute warten, noch einmal versuchen. |
-| **Die Karte wurde vielleicht belastet** (The card may have been charged) | **Nicht bekannt** | **Keine andere Zahlung annehmen, auch kein Bargeld, und den Verkauf nicht löschen.** Mit derselben Zahlung noch einmal auf „Bezahlen“ tippen: Die Kasse fragt das Terminal. Immer noch unklar: Beleg oder Journal des Terminals ansehen und einen Manager rufen. |
+| **Die Karte wurde vielleicht belastet** (The card may have been charged) | **Nicht bekannt** | **Keine andere Zahlung annehmen, auch kein Bargeld, und den Verkauf nicht löschen (das macht nur ein Manager).** Mit derselben Zahlung **einmal** noch auf „Bezahlen“ tippen, und nur, wenn niemand für diesen Verkauf auf anderem Weg Geld genommen oder etwas am Terminal eingetippt hat. Verlangt das Terminal danach die Karte, ist es diese Zahlung: dort zu Ende führen. Immer noch unklar: nicht mehr tippen, einen Manager rufen. |
+| Jeder andere Text, oder die Kasse wurde während einer Zahlung neu gestartet | **Nicht bekannt** | Kein Geld annehmen. Einen Manager rufen. |
 
 **Plan B: keine Verbindung.** Nur wenn die Kasse klar gesagt hat, dass nichts belastet wurde. Nie bei einer unklaren Zahlung.
-1. An der Kasse: Bezahlen (Pay) > Karte (Card), und bei „Which reader?“ das Terminal von Hand wählen (ein Manager hat es angelegt).
-2. Den Betrag selbst am Terminal eintippen. Der Kunde bezahlt.
-3. An der Kasse nur dann auf „Bezahlt“ (**Paid**) tippen, wenn der Beleg des Terminals „genehmigt“ zeigt. Sonst auf „Abgelehnt“ (**Declined**).
+1. An der Kasse: Bezahlen (Pay) > **Kartenleser** (Card reader; an manchen Kassen heißt die Taste Karte), und bei „Which reader?“ das Terminal von Hand wählen. Erscheint diese Frage nicht: aufhören und einen Manager rufen.
+2. Das Terminal muss seine normale Anzeige zeigen, ohne eine Zahlung von der Kasse. Den Betrag selbst am Terminal eintippen. Der Kunde bezahlt.
+3. Auf „Bezahlt“ (**Paid**) nur tippen, wenn der Beleg „genehmigt“ zeigt. Auf „Abgelehnt“ (**Declined**) nur, wenn das Terminal klar „abgelehnt“ oder „abgebrochen“ zeigt. Kein Beleg oder unklar: **nichts davon tippen**, kein Geld annehmen, im Journal des Terminals nachsehen, einen Manager rufen.
 
 **Erstattung.** An der Kasse, vom Beleg aus. Das Terminal verlangt die Karte des Kunden.
 - **Nie beides:** Eine Zahlung, die am Terminal storniert wurde, wird an der Kasse nie noch einmal erstattet, weder auf die Karte noch bar.
-- „Nicht bestätigt“: **einmal** noch auf „Erstatten“ (Refund) tippen, ohne etwas zu ändern. Danach nicht mehr tippen und kein Bargeld geben: einen Manager rufen. Der Manager folgt dem Abschnitt
-  „Wenn eine Erstattung nicht bestätigt ist“ im Blatt für den ersten Tag.
-- Mit Plan B bezahlt: einen Manager rufen. Die Erstattung wird von Hand am Terminal gemacht, einmal; die Kasse zeichnet sie danach nur auf (dieselbe Zahlungsart wählen).
+- **Abgelehnt:** kein Bargeld, kein zweiter Versuch, einen Manager rufen. Der Manager prüft zuerst die Liste auf Papier und das Journal des Terminals. Nach einem Storno von Hand kommt die Belegnummer in die Liste, und niemand tippt für diesen Verkauf noch einmal auf „Erstatten“.
+- „Nicht bestätigt“: **einmal** noch auf „Erstatten“ (Refund) tippen, ohne etwas zu ändern. Danach nicht mehr tippen und kein Bargeld geben: einen Manager rufen. Der Manager folgt dem Blatt
+  für den ersten Tag.
+- Mit Plan B bezahlt: einen Manager rufen. Zuerst an der Kasse nach einer früheren Rückgabe und im Journal des Terminals nach einem Storno oder einer Gutschrift suchen. Dann von Hand am Terminal erstatten, **einmal**. Klar: sofort an der Kasse aufzeichnen, mit derselben Zahlungsart. Unklar: nicht wiederholen, nichts aufzeichnen, uns anrufen.
 
 **Abends.** Nach dem letzten Verkauf am Terminal den Kassenschnitt machen, **einmal**. Seine Summe mit der Kartensumme der Kasse vergleichen und jeden Unterschied aufschreiben. Danach kann eine Zahlung
 des Tages nicht mehr storniert, nur noch erstattet werden. Benutzen zwei Kassen das Terminal, macht eine Person den Kassenschnitt für beide. Dann das Terminal auf die Ladestation stellen.

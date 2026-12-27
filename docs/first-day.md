@@ -13,10 +13,11 @@ For every day after this one: the one-page [staff card](staff-card.md).
 
 - [ ] Till version 0.46.0 or later (Settings shows it).
 - [ ] Plugins > Open Plugin Store > **ZVT Card Terminal**, version 0.2.3 or later: Download, then Install.
-- [ ] Plan B: Settings > Payments > Card readers > **Add your own terminal**, name for example "Terminal by hand". Staff use it if the link between till and terminal fails.
+- [ ] Plan B: Settings > Payments > Card readers > **Add your own terminal**, name for example "Terminal by hand". Staff use it if the link between till and terminal fails. Then tap Pay and the card button once: the question "Which reader?" must appear. If the till has two buttons, **Card** and **Card reader**, use only **Card reader**: a plain Card button can record a sale as paid without any terminal. Write the right name on the staff card.
 - [ ] From the provider, in writing: terminal ID (TID), port for the till connection (ZVT), ZVT password, menu PINs, hotline, and whether cancellation (Storno) and refund (Gutschrift) are allowed.
 - [ ] The provider's automatic day end: off, or its time is known. It must not run while the shop is open.
 - [ ] Diagnostic mode: we give you a code. Enter it under Settings > Diagnostic mode just before the tests, so that we can see the technical part.
+- [ ] A paper list for refunds made by hand on the terminal: date, time, sale receipt number, amount, terminal slip number, name of the manager.
 - [ ] The staff card is printed, with the phone numbers filled in.
 
 ## 1. Network (10 min)
@@ -37,17 +38,17 @@ Stop at the first result marked **STOP** and call us. Never repeat a payment whi
 | # | Do | Expected | Result, time, receipt no. |
 |---|---|---|---|
 | 1 | Sell for 0.01. (If the terminal refuses so small an amount: 1.00.) | Terminal shows the same amount. Till: paid. Terminal prints. | |
-| 2 | Refund sale 1 on the till. | Terminal asks for the card, the till shows the refund. If the terminal refuses refunds: write down its text and cancel (Storno) on the terminal. | |
+| 2 | Refund sale 1 on the till. | Terminal asks for the card, the till shows the refund. If the terminal refuses refunds (usual with a girocard): write down its text, cancel (Storno) on the terminal, write it on the paper list, and never tap Refund for this sale again. | |
 | 3 | Sell for 1.00, cancel on the terminal. | Till: cancelled, nothing charged, basket still there. | |
 | 4 | Pay again, press Cancel on the till. | Terminal stops, basket still there. | |
 | 5 | Terminal screen off for 6 minutes, then pay. | Terminal wakes up and shows the amount. If not: wake it by hand, pay again, write it down. | |
 | 6 | Two payments of 1.00 directly one after the other. | Both paid, two receipts. | |
 | 7 | Terminal off, then pay. | Till: card reader not connected, nothing charged. | |
 | 8 | **Cut network.** Start 1.00. When the terminal asks for the card, switch off the **till's** Wi-Fi, then hold the card to the terminal. | Till: may have been charged, do not take another payment. It must **not** say "declined" or "paid". (STOP if it does.) | |
-| 9 | Wi-Fi on. Look at the terminal's slip or journal: was the payment made, or taken back by the terminal? | Write down which, and after how many seconds. A manager closes it on the till with that answer. | |
-| 9a | **Taken back by itself.** Sell for 2.00 with Split: 1.00 by card, paid; then the second 1.00 by card, cancel it on the terminal. | The terminal takes the first 1.00 back by itself (slip: Storno). If the till reports a payment that is not confirmed: keep both slips and write down their receipt and trace numbers. | |
+| 9 | Wi-Fi on. Wait until the terminal shows its normal screen, then one more minute. Look at the slip **and** the journal: was the payment made, or taken back by the terminal? | Slip and journal agree, and the answer is clear. Write down which, and after how many seconds. A manager then follows "If a payment is not clear" below. | |
+| 9a | **Taken back by itself.** Sell for 2.00 with Split: 1.00 by card, paid; then the second 1.00 by card, cancel it on the terminal. | The terminal takes the first 1.00 back by itself, once (slip: Storno). If the till reports a payment that is not confirmed: keep both slips and write down their receipt and trace numbers. (STOP if the first 1.00 stays charged and the till says nothing, or if it comes back twice.) | |
 | 9b | On the terminal, cancel (Storno) the first payment of 9a once more, by its receipt number. | The terminal refuses, because it is already cancelled. Write down its text and code. (STOP if it accepts: call us.) | |
-| 10 | Day end on the terminal. Compare its total with the till's card total. | Equal. | |
+| 10 | Day end on the terminal. Compare its total with the till's card total. | Equal, or every difference is explained: a Storno made by hand in row 2 (the till does not know it), or the payment of row 8 if the till has not recorded it. | |
 | 11 | Next morning: both on, no settings touched, pay 0.01. | Paid. If not: has the terminal's address changed? | |
 
 Afterwards cancel or refund every test payment that is still open, and check it on the terminal's journal.
@@ -61,14 +62,32 @@ Afterwards cancel or refund every test payment that is still open, and check it 
 | Result | Decision |
 |---|---|
 | Rows 1, 3, 4, 6, 7, 8, 9 and 10 as expected | **Yes**, start. Row 11 follows the next morning, before opening. |
-| Row 2: the terminal refuses refunds, but a cancellation (Storno) on the terminal works | Yes. Refunds are made on the terminal, and we are told each time. |
+| Row 2: the terminal refuses refunds, but a cancellation (Storno) on the terminal works | Yes, but **only a manager refunds**. Before each refund the manager checks the paper list and the terminal's journal. After a Storno by hand: write the slip number on the list, never tap Refund for that sale, give no cash for it, and send us the list the same day. |
 | Row 5: the terminal does not wake up by itself | Yes. Staff wake it before each payment. |
-| Row 9a or 9b not as expected | Yes, but no split payments with two cards until we have answered. |
+| Row 9: slip and journal do not agree, or the answer is not clear | **No.** |
+| Row 9a: the till **reports** the payment as not confirmed | Yes, but no split payments with two cards until we have answered, and a manager looks at Settings > Payments > **Payments needing attention** every evening. The till also takes a payment back by itself when it cannot complete a paid sale. |
+| Row 9a: the first 1.00 stays charged and the till says nothing, or it comes back twice | **No.** |
+| Row 9b: the terminal accepts the second cancellation | **No.** The customer could get the money back twice. |
 | Any **STOP**, an amount that differs, two charges for one payment, or a full card number on a slip | **No.** Use the terminal by hand (plan B on the staff card) and call us. |
 | Row 11: no connection in the morning | Start with plan B. Check the address of the terminal, then call us. |
 
 **Send us the same day:** this sheet, filled in (a photo is enough); photos of the slips of rows 1, 2, 8, 9a and 9b and of the day end; and **Report an issue** in the till's menu, with "card terminal
 test" as text, so that we get the technical part. Slips may show the last four digits of a card, never more.
+
+## If a payment is not clear
+
+For a manager. The till says "The card may have been charged". After a lost connection the till cannot find out by itself: only the terminal knows. Until you know, take no money for this sale, not by card and not in cash.
+
+1. Tap Pay again **once**, with the same payment, only if nobody has done it before, nobody has taken money for this sale another way and nobody has typed anything into the terminal. If the terminal then asks for the card, it is this payment:
+   finish it there. If the till now says paid, you are done. If it is still not clear: no further tap.
+2. Wait until the terminal shows its normal screen, then one more minute. Read the slip **and** the journal. After a day end the journal can be empty, which proves nothing.
+3. Write down the goods, the amount and the terminal's receipt number. The till does not keep the goods.
+4. **Surely paid, and not taken back:** do not charge again. Tap **New sale** and ring up the same goods. Tap Pay and the card button, and choose the terminal by hand (plan B). The till asks you to type the amount into the terminal: **type nothing there**, the customer has already paid.
+   Tap **Paid**. Then open Settings > Payments > **Payments needing attention** and choose **Mark as handled** for the old payment, with the terminal's receipt number as the note. **Not "Ask the provider":** if that finds the payment paid, the till sends the money back.
+5. **Surely not paid, or taken back by the terminal:** tap **New sale**, choose **Mark as handled** for the old payment, then ring up the goods again and take the payment anew.
+6. **Anything else:** take nothing, record nothing, call us.
+
+The same steps apply if the till was restarted during a payment. The till's own text says that New sale clears the sale: only a manager does that, and only in this order.
 
 ## If a refund is not confirmed, or the till refuses to send it again
 
