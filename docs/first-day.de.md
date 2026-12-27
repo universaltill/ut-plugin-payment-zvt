@@ -14,8 +14,9 @@ Für jeden Tag danach: die einseitige [Karte für das Personal](staff-card.de.md
 - [ ] Kasse ab Version 0.46.0 (die Version steht in den Einstellungen).
 - [ ] Plugins > Plugin-Store öffnen (englisch: Open Plugin Store) > **ZVT Card Terminal**, ab Version 0.2.3: herunterladen (Download), dann installieren (Install).
 - [ ] Plan B: Einstellungen > Zahlungen > Kartenleser (Card readers) > **Eigenes Terminal hinzufügen** (Add your own terminal), Name zum Beispiel „Terminal von Hand“. Das Personal benutzt es, wenn die
-      Verbindung zwischen Kasse und Terminal ausfällt. Dann einmal auf „Bezahlen“ und die Karten-Taste tippen: Die Frage „Which reader?“ muss erscheinen. Hat die Kasse zwei Tasten, **Karte** (Card) und
-      **Kartenleser** (Card reader), nur **Kartenleser** benutzen: Eine einfache Karten-Taste kann einen Verkauf ohne Terminal als bezahlt buchen. Den richtigen Namen auf die Karte für das Personal schreiben.
+      Verbindung zwischen Kasse und Terminal ausfällt. Danach hat die Kasse drei Tasten. **Karte (ZVT-Terminal)** (Card (ZVT terminal)): das verbundene Terminal.
+      **Kartenleser** (Card reader): das Terminal von Hand. **Karte** (Card): nie benutzen, sie bucht den Verkauf sofort als bezahlt, ohne Terminal. Etwas eingeben, auf „Bezahlen“ und **Kartenleser** tippen: Die Frage „Which reader?“ muss erscheinen.
+      Dann auf „Choose another method“ (andere Zahlungsart wählen) und „Neuer Verkauf“ (New sale) tippen. Gibt es keine Taste Kartenleser: uns anrufen. Heißen die Tasten an Ihrer Kasse anders, die Karte für das Personal ändern.
 - [ ] Vom Anbieter schriftlich: Terminal-ID (TID), Port für die Kassenverbindung (ZVT), ZVT-Passwort, Menü-PINs, Hotline, und ob Storno und Gutschrift erlaubt sind.
 - [ ] Automatischer Kassenschnitt des Anbieters: aus, oder die Uhrzeit ist bekannt. Er darf nicht während der Öffnungszeit laufen.
 - [ ] Diagnosemodus (Diagnostic mode): Wir geben Ihnen einen Code. Kurz vor den Tests in den Einstellungen unter Diagnosemodus eingeben, damit wir den technischen Teil sehen.
@@ -81,17 +82,17 @@ mit dem Text „Kartenterminal Test“, damit wir den technischen Teil bekommen.
 Für einen Manager. Die Kasse sagt „Die Karte wurde vielleicht belastet“ (The card may have been charged). Nach einer unterbrochenen Verbindung kann die Kasse das nicht selbst herausfinden, nur das Terminal weiß es. Bis es klar ist,
 für diesen Verkauf kein Geld annehmen, weder mit Karte noch bar.
 
-1. **Einmal** noch mit derselben Zahlung auf „Bezahlen“ (Pay) tippen, und nur, wenn das noch niemand getan hat, niemand für diesen Verkauf auf anderem Weg Geld genommen hat und niemand etwas am Terminal eingetippt hat. Verlangt das Terminal danach
+1. **Einmal** noch auf „Bezahlen“ (Pay) tippen (dieselbe Taste, **Karte (ZVT-Terminal)**), und nur, wenn das noch niemand getan hat, niemand für diesen Verkauf auf anderem Weg Geld genommen hat und niemand etwas am Terminal eingetippt hat. Verlangt das Terminal danach
    die Karte, ist es diese Zahlung: dort zu Ende führen. Meldet die Kasse jetzt „bezahlt“, sind Sie fertig. Ist es immer noch nicht klar: nicht mehr tippen.
 2. Warten, bis das Terminal seine normale Anzeige zeigt, dann noch eine Minute. Beleg **und** Journal lesen. Nach einem Kassenschnitt kann das Journal leer sein, das beweist nichts.
 3. Die Waren, den Betrag und die Belegnummer des Terminals aufschreiben. Die Kasse behält die Waren nicht.
-4. **Sicher bezahlt und nicht zurückgenommen:** nicht noch einmal belasten. Auf „Neuer Verkauf“ (**New sale**) tippen und dieselben Waren neu eingeben. „Bezahlen“ und die Karten-Taste tippen und das Terminal von Hand wählen (Plan B). Die Kasse bittet, den Betrag
+4. **Sicher bezahlt und nicht zurückgenommen:** nicht noch einmal belasten. Auf „Neuer Verkauf“ (**New sale**) tippen. Die Kasse sagt dann, man solle die Zahlung beim Anbieter prüfen und dort bei Bedarf erstatten: **nicht erstatten**, der Kunde hat diese Waren bezahlt. Dieselben Waren neu eingeben. „Bezahlen“ und **Kartenleser** (Card reader, nie die einfache Taste Karte) tippen und das Terminal von Hand wählen (Plan B). Die Kasse bittet, den Betrag
    am Terminal einzutippen: **dort nichts eintippen**, der Kunde hat schon bezahlt. Auf „Bezahlt“ (**Paid**) tippen. Dann Einstellungen > Zahlungen > **Zahlungen mit Handlungsbedarf** (Payments needing attention) öffnen und für die alte Zahlung
-   „Als erledigt markieren“ (**Mark as handled**) wählen, mit der Belegnummer des Terminals als Notiz. **Nicht „Anbieter fragen“ (Ask the provider):** Ist die Zahlung dort bezahlt, schickt die Kasse das Geld zurück.
+   „Als erledigt markieren“ (**Mark as handled**) wählen, mit der Belegnummer des Terminals als Notiz. Die Kasse fragt nach der Manager-PIN. **Nicht „Anbieter fragen“ (Ask the provider):** Ist die Zahlung dort bezahlt, schickt die Kasse das Geld zurück.
 5. **Sicher nicht bezahlt oder vom Terminal zurückgenommen:** auf „Neuer Verkauf“ (New sale) tippen, die alte Zahlung als erledigt markieren (Mark as handled), dann die Waren neu eingeben und die Zahlung neu annehmen.
 6. **Alles andere:** nichts annehmen, nichts eintragen, uns anrufen.
 
-Dieselben Schritte gelten, wenn die Kasse während einer Zahlung neu gestartet wurde. Der Text der Kasse sagt, dass „Neuer Verkauf“ den Verkauf löscht: Das macht nur ein Manager, und nur in dieser Reihenfolge.
+Dieselben Schritte gelten, wenn die Kasse während einer Zahlung neu gestartet wurde. Der Verkauf auf dem Bildschirm ist dann leer, Schritt 1 geht also nicht: mit Schritt 2 beginnen. Der Text der Kasse sagt, dass „Neuer Verkauf“ den Verkauf löscht: Das macht nur ein Manager, und nur in dieser Reihenfolge.
 
 ## Wenn eine Erstattung nicht bestätigt ist oder die Kasse sie nicht noch einmal sendet
 

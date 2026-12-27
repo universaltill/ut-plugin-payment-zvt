@@ -4,18 +4,18 @@ German: [staff-card.de.md](staff-card.de.md). Keep it beside the till. Set-up an
 
 **Morning.** Switch the terminal on and wait for its payment screen. Then the till. Watch the first card payment: the amount must appear on the terminal by itself.
 
-**Taking a payment.** Tap Pay and choose the card terminal. Compare the amount on the terminal with the till. Hand over the goods only when the till says paid. Keep the merchant's slip.
+**Taking a payment.** Tap Pay and then **Card (ZVT terminal)**. Never the plain **Card** button: it records the sale as paid at once, without any terminal. Compare the amount on the terminal with the till. Hand over the goods only when the till says paid. Keep the merchant's slip.
 
 | The till says | Was the card charged? | Do this |
 |---|---|---|
 | Declined, cancelled | No | Try again, or another way to pay. |
 | Card reader not connected | No | Wake the terminal, look at its Wi-Fi, try again. After two tries: plan B. |
 | Card reader busy | No | Finish what is on the terminal, wait half a minute, try again. |
-| **The card may have been charged** | **Not known** | **Take no other payment, no cash either, and do not clear the sale (only a manager does that).** Tap Pay again **once**, only if nobody has taken money for this sale another way or typed anything into the terminal. If the terminal then asks for the card, it is this payment: finish it there. Still not clear: no further tap, call a manager. |
+| **The card may have been charged** | **Not known** | **Take no other payment, no cash either, and do not clear the sale (only a manager does that).** Tap Pay again **once** (the same button), only if nobody has taken money for this sale another way or typed anything into the terminal. If the terminal then asks for the card, it is this payment: finish it there. Still not clear: no further tap, call a manager. |
 | Any other text, or the till was restarted during a payment | **Not known** | Take no money. Call a manager. |
 
 **Plan B: no connection.** Only if the till said clearly that nothing was charged. Never for a payment that is not clear.
-1. On the till: Pay > **Card reader** (on some tills the button is called Card), and under "Which reader?" choose the terminal by hand. If that question does not appear, stop and call a manager.
+1. On the till: Pay > **Card reader** (never plain Card), and under "Which reader?" choose the terminal by hand. If that question does not appear, stop and call a manager.
 2. The terminal must show its normal screen, with no payment from the till on it. Type the amount into the terminal yourself. The customer pays.
 3. Tap **Paid** only if the slip says approved. Tap **Declined** only if the terminal clearly says declined or cancelled. No slip, or not clear: **tap neither**, take no money, look in the terminal's journal, call a manager.
 

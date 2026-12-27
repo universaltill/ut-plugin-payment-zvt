@@ -4,18 +4,18 @@ Englisch: [staff-card.md](staff-card.md). Neben die Kasse legen. Einrichtung und
 
 **Morgens.** Das Terminal einschalten und auf seine Zahlungsanzeige warten. Dann die Kasse. Bei der ersten Kartenzahlung hinsehen: Der Betrag muss von selbst am Terminal erscheinen.
 
-**Bezahlen.** An der Kasse auf „Bezahlen“ (Pay) tippen und das Kartenterminal wählen. Den Betrag am Terminal mit der Kasse vergleichen. Die Ware erst herausgeben, wenn die Kasse „bezahlt“ meldet. Den Händlerbeleg aufheben.
+**Bezahlen.** An der Kasse auf „Bezahlen“ (Pay) und dann **Karte (ZVT-Terminal)** tippen. Nie die einfache Taste **Karte** (Card): Sie bucht den Verkauf sofort als bezahlt, ohne Terminal. Den Betrag am Terminal mit der Kasse vergleichen. Die Ware erst herausgeben, wenn die Kasse „bezahlt“ meldet. Den Händlerbeleg aufheben.
 
 | Die Kasse sagt | Wurde die Karte belastet? | Das tun |
 |---|---|---|
 | Abgelehnt, abgebrochen (declined, cancelled) | Nein | Noch einmal versuchen oder anders bezahlen. |
 | Kartenleser nicht verbunden (not connected) | Nein | Das Terminal wecken, sein WLAN ansehen, noch einmal versuchen. Nach zwei Versuchen: Plan B. |
 | Kartenleser belegt (busy) | Nein | Am Terminal beenden, was dort läuft, eine halbe Minute warten, noch einmal versuchen. |
-| **Die Karte wurde vielleicht belastet** (The card may have been charged) | **Nicht bekannt** | **Keine andere Zahlung annehmen, auch kein Bargeld, und den Verkauf nicht löschen (das macht nur ein Manager).** Mit derselben Zahlung **einmal** noch auf „Bezahlen“ tippen, und nur, wenn niemand für diesen Verkauf auf anderem Weg Geld genommen oder etwas am Terminal eingetippt hat. Verlangt das Terminal danach die Karte, ist es diese Zahlung: dort zu Ende führen. Immer noch unklar: nicht mehr tippen, einen Manager rufen. |
+| **Die Karte wurde vielleicht belastet** (The card may have been charged) | **Nicht bekannt** | **Keine andere Zahlung annehmen, auch kein Bargeld, und den Verkauf nicht löschen (das macht nur ein Manager).** Mit derselben Zahlung **einmal** noch auf „Bezahlen“ tippen (dieselbe Taste), und nur, wenn niemand für diesen Verkauf auf anderem Weg Geld genommen oder etwas am Terminal eingetippt hat. Verlangt das Terminal danach die Karte, ist es diese Zahlung: dort zu Ende führen. Immer noch unklar: nicht mehr tippen, einen Manager rufen. |
 | Jeder andere Text, oder die Kasse wurde während einer Zahlung neu gestartet | **Nicht bekannt** | Kein Geld annehmen. Einen Manager rufen. |
 
 **Plan B: keine Verbindung.** Nur wenn die Kasse klar gesagt hat, dass nichts belastet wurde. Nie bei einer unklaren Zahlung.
-1. An der Kasse: Bezahlen (Pay) > **Kartenleser** (Card reader; an manchen Kassen heißt die Taste Karte), und bei „Which reader?“ das Terminal von Hand wählen. Erscheint diese Frage nicht: aufhören und einen Manager rufen.
+1. An der Kasse: Bezahlen (Pay) > **Kartenleser** (Card reader, nie die einfache Taste Karte), und bei „Which reader?“ das Terminal von Hand wählen. Erscheint diese Frage nicht: aufhören und einen Manager rufen.
 2. Das Terminal muss seine normale Anzeige zeigen, ohne eine Zahlung von der Kasse. Den Betrag selbst am Terminal eintippen. Der Kunde bezahlt.
 3. Auf „Bezahlt“ (**Paid**) nur tippen, wenn der Beleg „genehmigt“ zeigt. Auf „Abgelehnt“ (**Declined**) nur, wenn das Terminal klar „abgelehnt“ oder „abgebrochen“ zeigt. Kein Beleg oder unklar: **nichts davon tippen**, kein Geld annehmen, im Journal des Terminals nachsehen, einen Manager rufen.
 

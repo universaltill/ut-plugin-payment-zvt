@@ -13,7 +13,7 @@ For every day after this one: the one-page [staff card](staff-card.md).
 
 - [ ] Till version 0.46.0 or later (Settings shows it).
 - [ ] Plugins > Open Plugin Store > **ZVT Card Terminal**, version 0.2.3 or later: Download, then Install.
-- [ ] Plan B: Settings > Payments > Card readers > **Add your own terminal**, name for example "Terminal by hand". Staff use it if the link between till and terminal fails. Then tap Pay and the card button once: the question "Which reader?" must appear. If the till has two buttons, **Card** and **Card reader**, use only **Card reader**: a plain Card button can record a sale as paid without any terminal. Write the right name on the staff card.
+- [ ] Plan B: Settings > Payments > Card readers > **Add your own terminal**, name for example "Terminal by hand". Staff use it if the link between till and terminal fails. After that the till has three buttons. **Card (ZVT terminal)**: the connected terminal. **Card reader**: the terminal by hand. **Card**: never use it, it records the sale as paid at once, without any terminal. Ring up something, tap Pay and **Card reader**: the question "Which reader?" must appear. Then tap "Choose another method" and New sale. If there is no Card reader button, call us. If the names differ on your till, correct the staff card.
 - [ ] From the provider, in writing: terminal ID (TID), port for the till connection (ZVT), ZVT password, menu PINs, hotline, and whether cancellation (Storno) and refund (Gutschrift) are allowed.
 - [ ] The provider's automatic day end: off, or its time is known. It must not run while the shop is open.
 - [ ] Diagnostic mode: we give you a code. Enter it under Settings > Diagnostic mode just before the tests, so that we can see the technical part.
@@ -78,16 +78,16 @@ test" as text, so that we get the technical part. Slips may show the last four d
 
 For a manager. The till says "The card may have been charged". After a lost connection the till cannot find out by itself: only the terminal knows. Until you know, take no money for this sale, not by card and not in cash.
 
-1. Tap Pay again **once**, with the same payment, only if nobody has done it before, nobody has taken money for this sale another way and nobody has typed anything into the terminal. If the terminal then asks for the card, it is this payment:
+1. Tap Pay again **once** (the same button, **Card (ZVT terminal)**), only if nobody has done it before, nobody has taken money for this sale another way and nobody has typed anything into the terminal. If the terminal then asks for the card, it is this payment:
    finish it there. If the till now says paid, you are done. If it is still not clear: no further tap.
 2. Wait until the terminal shows its normal screen, then one more minute. Read the slip **and** the journal. After a day end the journal can be empty, which proves nothing.
 3. Write down the goods, the amount and the terminal's receipt number. The till does not keep the goods.
-4. **Surely paid, and not taken back:** do not charge again. Tap **New sale** and ring up the same goods. Tap Pay and the card button, and choose the terminal by hand (plan B). The till asks you to type the amount into the terminal: **type nothing there**, the customer has already paid.
-   Tap **Paid**. Then open Settings > Payments > **Payments needing attention** and choose **Mark as handled** for the old payment, with the terminal's receipt number as the note. **Not "Ask the provider":** if that finds the payment paid, the till sends the money back.
+4. **Surely paid, and not taken back:** do not charge again. Tap **New sale**. The till then says "Check with your payment provider and refund it there if needed": **do not refund it**, the customer has paid for these goods. Ring up the same goods. Tap Pay and **Card reader** (never plain Card), and choose the terminal by hand (plan B). The till asks you to type the amount into the terminal: **type nothing there**, the customer has already paid.
+   Tap **Paid**. Then open Settings > Payments > **Payments needing attention** and choose **Mark as handled** for the old payment, with the terminal's receipt number as the note. The till asks for a manager PIN. **Not "Ask the provider":** if that finds the payment paid, the till sends the money back.
 5. **Surely not paid, or taken back by the terminal:** tap **New sale**, choose **Mark as handled** for the old payment, then ring up the goods again and take the payment anew.
 6. **Anything else:** take nothing, record nothing, call us.
 
-The same steps apply if the till was restarted during a payment. The till's own text says that New sale clears the sale: only a manager does that, and only in this order.
+The same steps apply if the till was restarted during a payment. The sale on the screen is then empty, so step 1 is not possible: begin with step 2. The till's own text says that New sale clears the sale: only a manager does that, and only in this order.
 
 ## If a refund is not confirmed, or the till refuses to send it again
 
