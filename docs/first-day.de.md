@@ -76,7 +76,7 @@ Danach jede noch offene Testzahlung stornieren oder erstatten (die zweite aus Nr
 | Irgendein **STOPP**, ein abweichender Betrag, zwei Belastungen für eine Zahlung oder eine ganze Kartennummer auf einem Beleg | **Nein.** Das Terminal von Hand benutzen (Plan B auf der Karte für das Personal) und uns anrufen. |
 | Nr. 11: am Morgen keine Verbindung | Mit Plan B starten. Die Adresse des Terminals prüfen, dann uns anrufen. |
 | Nr. 12: Die Kasse meldet „abgelehnt“, und die Erstattung in bar klappt | Ja. Für echte Kunden wie auf der Karte für das Personal: Zuerst prüft ein Manager, dann einmal bar. |
-| Nr. 12: Das Terminal lehnt ab, aber die Kasse erfasst die Retoure in bar nicht | Ja, aber kein Bargeld geben, nicht noch einmal versuchen und uns anrufen. Nach dem Kassenschnitt keine Erstattung an der Kasse, bis wir geantwortet haben. |
+| Nr. 12: Das Terminal lehnt ab, aber die Kasse erfasst die Erstattung in bar nicht | Ja, aber kein Bargeld geben, nicht noch einmal versuchen und uns anrufen. Nach dem Kassenschnitt keine Erstattung an der Kasse, bis wir geantwortet haben. |
 | Nr. 12: Das Terminal lehnt ab, aber die Kasse meldet „nicht bestätigt“ | Ja, aber nach dem Kassenschnitt keine Erstattung an der Kasse und kein Bargeld, bis wir geantwortet haben. |
 
 **Am selben Tag an uns schicken:** dieses Blatt ausgefüllt (ein Foto reicht); Fotos der Belege von Nr. 1, 2, 8, 9a und 9b und vom Kassenschnitt (der Beleg von Nr. 12 folgt am nächsten Tag); und im Menü der Kasse **Problem melden** (Report an issue)
